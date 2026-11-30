@@ -95,7 +95,7 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
 
     public event Action StunEnded;
 
-    // コースギミックが自分に効果を出した瞬間（CourseGimmickBase.NotifyActivatedから）。画面の演出（GimmickPresentationBase）が型で絞って受ける。
+    // コースギミックが自分に効果を出した瞬間（CourseGimmickBase.NotifyActivatedから）。演出の窓口（SpeedRingPresentationなど）がギミックの型で絞って受ける。
     public event Action<CourseGimmickBase> GimmickActivated;
 
     // 妨害弾が当たって、効果を受けた瞬間（シールドで防いだときは出ない。そのときはShieldBlockedが出る）。引数は弾の種類。

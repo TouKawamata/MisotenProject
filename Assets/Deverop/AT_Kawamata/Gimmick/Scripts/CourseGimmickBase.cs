@@ -10,7 +10,7 @@ using UnityEngine;
 //    Is Triggerはどちらでもよい（判定はレイヤーで行う。物理の衝突はさせないので、ONにしておくと安全）。
 // 2. 体を止める障害物ならIsSolidをtrueにしてOnRacerHitを、すり抜けるエリア・パネル・リングならOnRacerEnter/Stay/Exitを書く。
 // 3. 効果は、渡されたGimmickContact.Racer（IGimmickRacer）の操作・Effectsで反映する。RacerManagerBaseは触らない。
-// 4. 効果を出したらNotifyActivatedを呼ぶ。演出はそれを受けて出す（ギミック側の演出はActivated、画面の演出はGimmickPresentationBase）。
+// 4. 効果を出したらNotifyActivatedを呼ぶ。演出はそれを受けて出す（ギミック側の演出はActivated、画面の演出はRacerManagerBase.GimmickActivatedを購読する窓口（SpeedRingPresentationなど））。
 //
 // レーサーごとの状態（このレーサーには一度だけ効かせる、など）が要るときは、IGimmickRacerをキーにして派生クラスで持つ。
 public abstract class CourseGimmickBase : MonoBehaviour
