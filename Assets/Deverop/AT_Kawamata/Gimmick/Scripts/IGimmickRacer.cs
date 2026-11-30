@@ -61,6 +61,6 @@ public interface IGimmickRacer
     // シールドを張っていれば、1回防いでシールドを消す（防いだ後の無敵時間とShieldBlockedも出す）。張っていなければfalse。
     bool TryBlockWithShield();
 
-    // ギミックが効果を出したことを、レーサーの演出（GimmickPresentationBase）へ知らせる。CourseGimmickBase.NotifyActivatedから呼ばれる。
+    // ギミックが効果を出したことを、レーサーの演出（SpeedRingPresentationなど）へ知らせる。CourseGimmickBase.NotifyActivatedから呼ばれる。
     void NotifyGimmickActivated(CourseGimmickBase gimmick);
 }

@@ -829,7 +829,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 702c856d6b142c710f0dd48953a7a2b8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SpeedRingPresentation
-  _racerManager: {fileID: 2079369644378980432}
+  _playerManager: {fileID: 2079369644378980432}
   _screenEffectStrength: 0.7
   _fieldOfViewKickStrength: 0.5
   _cameraEffect: {fileID: 4573234749840560132}
