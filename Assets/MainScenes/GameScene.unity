@@ -31110,6 +31110,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: -4929363789341574723, guid: 62f5062da9a41cd4aad957eb2b422af7, type: 3}
+      propertyPath: m_CastShadows
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 919132149155446097, guid: 62f5062da9a41cd4aad957eb2b422af7, type: 3}
       propertyPath: m_Name
       value: tower
