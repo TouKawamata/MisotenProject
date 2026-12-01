@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &1835204417296613011
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5528613740119842297}
+  - component: {fileID: 3604926190372818145}
+  m_Layer: 0
+  m_Name: AudioManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5528613740119842297
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1835204417296613011}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3604926190372818145
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1835204417296613011}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 82cfa5d2f29bd274b9ccf5d36b3f4bb7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AudioManager
+  m_bgmSounds:
+  - m_clip: {fileID: 8300000, guid: 0b2a7204c96b3d846a1eb4a11a5f1f2c, type: 3}
+    m_volume: 1
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 53bf02116666c354d91256797519daf2, type: 3}
+    m_volume: 1
+    m_isInitialized: 1
+  m_seSounds:
+  - m_clip: {fileID: 8300000, guid: ea9526941d9e33c4094fe2c4b3b026e8, type: 3}
+    m_volume: 1
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: c7ef67e8b2656ed499f90ad87551bcfe, type: 3}
+    m_volume: 1
+    m_isInitialized: 1
+  m_masterVolume: 1
+  m_bgmVolume: 1
+  m_seVolume: 1
+  m_bgmMixerGroup: {fileID: 0}
+  m_seMixerGroup: {fileID: 0}
+  m_maxDistance: 100
+  m_minDistance: 1

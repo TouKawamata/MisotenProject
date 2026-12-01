@@ -11,6 +11,9 @@ public class EnterKeySceneLoader : MonoBehaviour
 
     private bool _isLoading;
 
+    // 次のシーンを読み込む直前（決定音などの演出用）。読み込めなかったときは出ない。
+    public event System.Action Loading;
+
     public string NextSceneName => _nextSceneName;
 
     private void Update()
@@ -46,6 +49,7 @@ public class EnterKeySceneLoader : MonoBehaviour
 
         // ポーズ・ヒットストップでtimeScaleが下がったまま抜けても、次のシーンが止まったままにならないようにする。
         Time.timeScale = 1f;
+        Loading?.Invoke();
         SceneManager.LoadScene(_nextSceneName);
     }
 }

@@ -38,6 +38,10 @@ public class JammerLauncher : MonoBehaviour
     public float ReloadRemainingTime => _profile != null && Ammo < MaxAmmo ? Mathf.Max(0f, _profile.ReloadDuration - _reloadElapsed) : 0f;
 
     // 今撃てるか（残弾があり、発射間隔が過ぎていて、種類・弾のプレハブが設定されている）。標的がいるかは含めない。CPUの判断が読む。
+    // 弾を撃った瞬間（標的がいなくて撃てなかったときは出ない）。引数は弾の種類。発射音などの演出に使う。
+    // UnityEngine.Objectと名前がぶつからないよう、usingは足さずにSystem.Actionと書く。
+    public event System.Action<JammerTypeProfile> Fired;
+
     public bool CanFire => _profile != null && _profile.ProjectilePrefab != null && CurrentType != null && Ammo > 0 && _fireIntervalTimer <= 0f;
 
     private void Awake()
@@ -151,6 +155,7 @@ public class JammerLauncher : MonoBehaviour
 
         Ammo--;
         _fireIntervalTimer = _profile.FireInterval;
+        Fired?.Invoke(type);
     }
 
     private JammerProjectile CreateProjectile(Vector3 position, Vector3 forward)
