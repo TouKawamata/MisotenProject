@@ -1,0 +1,108 @@
+using UnityEngine;
+
+// 各シーンの音の窓口（TitleAudio・EntryAudio・GameAudio・ResultAudio）の共通部分。
+// ・AudioManager（佐々木さん作）はTitleSceneにだけ置く。DontDestroyOnLoadなので、Titleから通しで遊べば全シーンで同じものが鳴る。
+// ・別のシーンを直接再生したとき（開発中）だけ、Audio Manager Prefabから作る。
+// ・音はAudioClipのファイル名で指定する（AudioManagerに登録したもの）。空欄の音は鳴らさない（エラーも出さない）ので、決まったものから埋めればよい。
+public abstract class SceneAudioBase : MonoBehaviour
+{
+    [Header("AudioManager")]
+    [Tooltip("このシーンを直接再生したとき、AudioManagerが無ければ作るプレハブ。Titleから来たときは使わない")]
+    [SerializeField] private AudioManager _audioManagerPrefab;
+
+    [Header("BGM")]
+    [Tooltip("シーンが始まったときに流すBGM。空欄なら、前のシーンのBGMをそのまま流す")]
+    [SerializeField] private string _bgmName;
+
+    [Tooltip("BGMを切り替えるときのクロスフェードの秒数")]
+    [Min(0f)]
+    [SerializeField] private float _bgmFadeDuration = 1f;
+
+    protected virtual void Awake()
+    {
+        EnsureAudioManager();
+    }
+
+    protected virtual void Start()
+    {
+        PlayBGM(_bgmName);
+    }
+
+    private void EnsureAudioManager()
+    {
+        // TitleSceneでは、シーンに置いたAudioManagerのAwakeがまだのこともあるので、Instanceだけでなくシーンも探す。
+        if (AudioManager.Instance != null || FindAnyObjectByType<AudioManager>() != null)
+        {
+            return;
+        }
+
+        if (_audioManagerPrefab == null)
+        {
+            Debug.LogWarning($"{GetType().Name}: AudioManagerが無く、Audio Manager Prefabも未設定なので、音は鳴りません", this);
+            return;
+        }
+
+        Instantiate(_audioManagerPrefab);
+    }
+
+    protected static void PlaySE(string clipName)
+    {
+        if (string.IsNullOrEmpty(clipName) || AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        AudioManager.Instance.PlaySE(clipName);
+    }
+
+    // 指定位置で鳴らす（3D。離れるほど小さくなる）。
+    protected static void PlaySE3D(string clipName, Vector3 position)
+    {
+        if (string.IsNullOrEmpty(clipName) || AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        AudioManager.Instance.PlaySE3D(clipName, position);
+    }
+
+    // 止めるまで繰り返し鳴らす（StopSEで止める）。
+    protected static void PlayLoopSE(string clipName)
+    {
+        if (string.IsNullOrEmpty(clipName) || AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        AudioManager.Instance.PlaySE(clipName, loop: true);
+    }
+
+    protected static void StopSE(string clipName)
+    {
+        if (string.IsNullOrEmpty(clipName) || AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        AudioManager.Instance.StopSE(clipName);
+    }
+
+    // 空欄なら何もしない（今のBGMのまま）。
+    protected void PlayBGM(string clipName)
+    {
+        if (string.IsNullOrEmpty(clipName) || AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        AudioManager.Instance.PlayBGM(clipName, _bgmFadeDuration);
+    }
+
+    protected void StopBGM()
+    {
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.StopBGM(_bgmFadeDuration);
+        }
+    }
+}

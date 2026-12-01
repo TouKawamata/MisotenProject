@@ -162,6 +162,11 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
     // 妨害弾の残弾。発射台が無ければ0。
     public int JammerAmmo => _jammerLauncher != null ? _jammerLauncher.Ammo : 0;
 
+    // 演出（GameAudioなど）が、壁に当たった・妨害弾を撃ったイベントを購読するため。発射台は無いこともある。
+    public PlayerFlightController FlightController => _flightController;
+
+    public JammerLauncher JammerLauncher => _jammerLauncher;
+
     // 参加者全員（自分も含む）のRacerData。CPUの入力・妨害弾が周りのレーサーを見るのに使う。RaceManagerがInitializeの前に渡す。
     public IReadOnlyList<IReadOnlyRacerData> Racers { get; private set; } = Array.Empty<IReadOnlyRacerData>();
 

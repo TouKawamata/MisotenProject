@@ -169,6 +169,9 @@ public sealed class Bomb : CourseGimmickBase
     private Collider _triggerCollider;
     private bool _hasExploded;
 
+    // 爆発した瞬間（レーサーに効いたかに関係なく1回）。引数は爆発の中心。音（GameAudioの3DのSE）などの演出用。
+    public event System.Action<Vector3> Exploded;
+
     /// <summary>
     /// Inspectorや演出側から参照するための読み取り専用プロパティ。
     /// </summary>
@@ -281,6 +284,7 @@ public sealed class Bomb : CourseGimmickBase
         }
 
         _onExploded?.Invoke();
+        Exploded?.Invoke(center);
 
         StartCoroutine(StopEffectAfterDelay());
     }
