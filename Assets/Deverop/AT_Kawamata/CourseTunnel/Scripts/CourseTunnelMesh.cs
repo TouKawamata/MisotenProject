@@ -97,8 +97,9 @@ public sealed class CourseTunnelMesh : MonoBehaviour
     [Min(0f)]
     [SerializeField] private float _startDistance = 0f;
 
-    [Tooltip("ここまで作る（本線の距離、m）。0以下ならコースの最後まで")]
-    [SerializeField] private float _endDistance = 0f;
+    [Tooltip("本線のコースの終わりから何m手前で終えるか。0ならコースの最後まで。分岐も本線の距離に直して切る")]
+    [Min(0f)]
+    [SerializeField] private float _endMargin = 0f;
 
     [Tooltip("コースの両端で薄くしていく長さ（m）。ループコースを1周作るときは端が無いので使わない")]
     [Min(0f)]
@@ -374,9 +375,15 @@ public sealed class CourseTunnelMesh : MonoBehaviour
         _triangles.Clear();
 
         CourseSpline mainSpline = GetMainSpline();
+
+        // 終わりは「本線の終わりから_endMargin手前」の本線の距離にする。
+        // TryGetRangeは0以下を「最後まで」と扱うので、余白が長すぎて範囲が無いときは、ここで何も作らない。
+        float mainEnd = mainSpline != null ? mainSpline.TotalLength - _endMargin : 0f;
+        bool hasRange = mainEnd > _startDistance;
+
         foreach (CourseTarget target in targets)
         {
-            if (!target.TryGetRange(mainSpline, _startDistance, _endDistance, out float start, out float end))
+            if (!hasRange || !target.TryGetRange(mainSpline, _startDistance, mainEnd, out float start, out float end))
             {
                 continue;
             }
