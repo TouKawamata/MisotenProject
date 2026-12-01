@@ -175,7 +175,7 @@ MonoBehaviour:
   cameraObstacleMask:
     serializedVersion: 2
     m_Bits: 4294967295
-  continueButton: {fileID: 0}
+  resultDelaySeconds: 3
   fadeSeconds: 0.6
   fadeCanvasGroup: {fileID: 7468417508015217484}
   transitionGraphic: {fileID: 7319995699855243940}

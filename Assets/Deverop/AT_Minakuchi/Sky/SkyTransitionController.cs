@@ -10,6 +10,7 @@ namespace Minakuchi.Sky
         [Header("空の設定")]
         [SerializeField] private Material skyTemplate;
         [SerializeField] private Light sun;
+        [SerializeField] private bool showSunDisk;
         [SerializeField] private Light moon;
         public bool atmosphereEnabled;
         public bool enableSunsetTint = true;
@@ -159,6 +160,7 @@ namespace Minakuchi.Sky
             runtimeSky.SetVector("_Wind", new Vector4(wind.x, wind.y, 0, 0));
             runtimeSky.SetVector("_CloudOffset", new Vector4(cloudOffset.x, cloudOffset.y, 0, 0));
             runtimeSky.SetVector("_SunDir", sunDirection);
+            runtimeSky.SetFloat("_ShowSunDisk", showSunDisk ? 1f : 0f);
             runtimeSky.SetVector("_MoonDir", moonDirection);
             if (meshClouds)
                 meshClouds.Apply(cloudHeight, cloudThickness, cloudScale, cloudCoverage, cloudDensity,
