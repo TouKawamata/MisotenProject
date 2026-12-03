@@ -134,7 +134,8 @@ MonoBehaviour:
   - {fileID: 6028478661957900167}
   - {fileID: -8572466571860692501}
   - {fileID: -6803283685475079838}
-  m_RendererFeatureMap: cf957d3600000000ad6b866f10d7b46c1476faf5bc734c031ab70f5dc9e74478fc71e7b20b4b76ff5dd3e8f2d11ca83c1ea0259b04cd2ca829f3f832a821129087d7051e6775a953eb31555f127b088962290c8d88e195a1
+  - {fileID: 8456250442476652689}
+  m_RendererFeatureMap: cf957d3600000000ad6b866f10d7b46c1476faf5bc734c031ab70f5dc9e74478fc71e7b20b4b76ff5dd3e8f2d11ca83c1ea0259b04cd2ca829f3f832a821129087d7051e6775a953eb31555f127b088962290c8d88e195a191888f6bf9a25a75
   m_UseNativeRenderPass: 1
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -265,6 +266,24 @@ MonoBehaviour:
     BlurQuality: 0
     Falloff: 100
     SampleCount: -1
+--- !u!114 &8456250442476652689
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5a31ac13a77fadf4ea58a694a3e50425, type: 3}
+  m_Name: SpeedRingPostProcess
+  m_EditorClassIdentifier: Assembly-CSharp::ConditionalFullScreenFeature
+  m_Active: 1
+  _material: {fileID: 2100000, guid: 5ca70aff9cdb87a43a7e2c7ddbf849c8, type: 2}
+  _passIndex: 0
+  _injectionPoint: 600
+  _strengthProperty: _SpeedRingPostStrength
+  _threshold: 0.001
 --- !u!114 &8666306435003430682
 MonoBehaviour:
   m_ObjectHideFlags: 0

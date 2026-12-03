@@ -1,9 +1,10 @@
+using AT_Murayama.SpeedRingPostProcess;
 using UnityEngine;
 
 // 加速リング・減速リングを通ったときの演出の窓口。レーサー（PlayerManager）のGimmickActivatedを購読し、SpeedRingのときだけ各演出のPlay／Stopを呼ぶ。
 // 演出を足すときは、BoostPresentationと同じく、Play／Stopを持つコンポーネントを作ってここから呼ぶ（SpeedRing・PlayerManagerは演出を直接触らない）。
-// ・加速リング：FOVを一瞬広げ、加速している間（リングの効果時間）だけ集中線・ラジアルブラー（ブーストと同じもの）を出す。続けて通ったときは、その分だけ延ばす。
-// ・減速リング：今は演出なし（足すときはPlaySlowDownEffectに書く）。
+// ・加速リング：FOVを一瞬広げ、加速している間（リングの効果時間）だけ集中線・ラジアルブラー（ブーストと同じもの）とリング専用ポストプロセスを出す。続けて通ったときは、その分だけ延ばす。
+// ・減速リング：リングの効果時間だけ減速用のリング専用ポストプロセスを出す（加速中の集中線・ラジアルブラーは止める）。
 // リングには「効果が終わった」イベントがないため、ShieldBlockPresentationと同じく、効果時間をここで数えてStopを呼ぶ。
 // 画面全体にかかる演出なので、Playerプレハブにだけ置く（CPURacerには置かない）。未設定の演出は飛ばすので、必要なものだけ割り当てればよい。
 // BoostPresentationと同じく、Playerプレハブの中で完結するため、VContainerには登録せずAwake／OnDestroyで購読・解除する。
@@ -29,6 +30,10 @@ public class SpeedRingPresentation : MonoBehaviour
     [Tooltip("加速している間のラジアルブラー（ブーストと同じコンポーネントを使う）")]
     [SerializeField] private RadialBlurEffect _radialBlur;
 
+    [Header("加速・減速リングのポストプロセス")]
+    [Tooltip("シーンに置いたSpeedRingPostProcessEffect。未設定時は同一オブジェクトまたはシーン内から自動取得する")]
+    [SerializeField] private SpeedRingPostProcessEffect _ringPostProcess;
+
     // 集中線・ラジアルブラーを止めるまでの残り秒数（ゲームの時間。押し出しと同じく、ヒットストップ中は進まない）。
     private float _speedUpRemainingTime;
 
@@ -40,6 +45,7 @@ public class SpeedRingPresentation : MonoBehaviour
             return;
         }
 
+        ResolveRingPostProcess();
         _playerManager.GimmickActivated += OnGimmickActivated;
     }
 
@@ -72,6 +78,11 @@ public class SpeedRingPresentation : MonoBehaviour
     {
         _speedUpRemainingTime = 0f;
         StopSpeedUpEffect();
+
+        if (_ringPostProcess != null)
+        {
+            _ringPostProcess.StopAll();
+        }
     }
 
     // コースギミックが自分に効果を出した瞬間。SpeedRingのときだけ、加速／減速で演出を分ける。
@@ -85,7 +96,7 @@ public class SpeedRingPresentation : MonoBehaviour
 
         if (ring.IsSlowing)
         {
-            PlaySlowDownEffect();
+            PlaySlowDownEffect(ring.Duration);
         }
         else
         {
@@ -112,6 +123,12 @@ public class SpeedRingPresentation : MonoBehaviour
         {
             _radialBlur.Play(this, _screenEffectStrength);
         }
+
+        SpeedRingPostProcessEffect ringPostProcess = ResolveRingPostProcess();
+        if (ringPostProcess != null)
+        {
+            ringPostProcess.PlaySpeedUp(duration, 1f);
+        }
     }
 
     // 加速の効果時間が終わったとき。ブーストなどがまだ使っていれば、そちらの強さのまま続く。
@@ -128,8 +145,39 @@ public class SpeedRingPresentation : MonoBehaviour
         }
     }
 
-    // 減速リングを通ったとき。
-    private void PlaySlowDownEffect()
+    // 減速リングを通ったとき。duration：減速の効果時間（秒）。
+    private void PlaySlowDownEffect(float duration)
     {
+        if (_speedUpRemainingTime > 0f)
+        {
+            _speedUpRemainingTime = 0f;
+            StopSpeedUpEffect();
+        }
+
+        SpeedRingPostProcessEffect ringPostProcess = ResolveRingPostProcess();
+        if (ringPostProcess != null)
+        {
+            ringPostProcess.PlaySlowDown(duration, 1f);
+        }
+    }
+
+    private SpeedRingPostProcessEffect ResolveRingPostProcess()
+    {
+        if (_ringPostProcess != null)
+        {
+            return _ringPostProcess;
+        }
+
+        if (_speedLines != null)
+        {
+            _ringPostProcess = _speedLines.GetComponent<SpeedRingPostProcessEffect>();
+        }
+
+        if (_ringPostProcess == null)
+        {
+            _ringPostProcess = FindFirstObjectByType<SpeedRingPostProcessEffect>();
+        }
+
+        return _ringPostProcess;
     }
 }
