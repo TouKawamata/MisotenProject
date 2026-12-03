@@ -314,6 +314,10 @@ public sealed class RaceGoalDirection : MonoBehaviour
     [SerializeField, Range(20f, 90f)] private float cinematicFieldOfView = 55f;
     [SerializeField] private LayerMask cameraObstacleMask = ~0;
 
+    [Header("UI")]
+    [Tooltip("ゴール演出中に非表示にするHUDのCanvas。子のCanvasもまとめて非表示にし、演出のリセット時に元に戻します")]
+    [SerializeField] private Canvas[] hudCanvases = new Canvas[0];
+
     public bool IsHolding { get; private set; }
     private bool active;
     private Vector3 desiredPosition;
@@ -338,6 +342,7 @@ public sealed class RaceGoalDirection : MonoBehaviour
     private RaceManager presentationRace;
     private bool preview;
     private readonly List<CpuPresentation> cpuPresentations = new List<CpuPresentation>();
+    private readonly List<Canvas> hiddenCanvases = new List<Canvas>();
 
     private sealed class CpuPresentation
     {
@@ -370,6 +375,7 @@ public sealed class RaceGoalDirection : MonoBehaviour
             Debug.LogError("[RaceGoalDirection] Player / Gameplay Camera が見つかりません。", this);
             yield break;
         }
+        HideHud();
 
         int rank = data != null ? Mathf.Max(1, data.CurrentRank) : 1;
         savedPosition = desiredPosition = player.position;
@@ -604,9 +610,41 @@ public sealed class RaceGoalDirection : MonoBehaviour
         body.isKinematic = true;
     }
 
+    private void HideHud()
+    {
+        RestoreHud();
+        if (hudCanvases == null) return;
+        foreach (Canvas root in hudCanvases)
+        {
+            if (root == null) continue;
+            foreach (Canvas canvas in root.GetComponentsInChildren<Canvas>(true))
+            {
+                // トランジション用のCanvasは消さない。
+                if (!canvas.enabled || ContainsTransitionUI(canvas.transform)) continue;
+                canvas.enabled = false;
+                hiddenCanvases.Add(canvas);
+            }
+        }
+        if (hiddenCanvases.Count > 0) Log($"HUDを非表示: Canvas {hiddenCanvases.Count}個");
+    }
+
+    private void RestoreHud()
+    {
+        foreach (Canvas canvas in hiddenCanvases)
+            if (canvas != null) canvas.enabled = true;
+        hiddenCanvases.Clear();
+    }
+
+    private bool ContainsTransitionUI(Transform canvas)
+    {
+        return (fadeCanvasGroup != null && fadeCanvasGroup.transform.IsChildOf(canvas))
+            || (transitionGraphic != null && transitionGraphic.transform.IsChildOf(canvas));
+    }
+
     public void ResetPresentation()
     {
         IsHolding = false;
+        RestoreHud();
         if (!active) return;
         active = false;
         foreach (CpuPresentation cpu in cpuPresentations)
