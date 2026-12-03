@@ -1,13 +1,11 @@
 using System.Collections;
 using System.Collections.Generic;
-using UnityEngine.InputSystem;
-using UnityEngine.EventSystems;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
-/// Player のゴールを検知して着陸・順位配置・周回撮影 → ボタン → トランジション。
+/// Player のゴールを検知して着陸・順位配置・周回撮影 → 待機 → トランジション。
 /// Shader Graph の _Transition を 1 → 0 に変更する。変化の速さは Inspector の AnimationCurve で調整。
 /// </summary>
 [DefaultExecutionOrder(10000)]
@@ -19,6 +17,8 @@ public sealed class RaceGoalDirection : MonoBehaviour
     [SerializeField] private RaceManager raceManager;
 
     [Header("トランジション")]
+    [Tooltip("ゴール演出後、周回カメラに切り替わってから遷移演出を始めるまでの実時間（秒）")]
+    [SerializeField, Min(0f)] private float resultDelaySeconds = 3f;
     [Tooltip("トランジションにかける実時間（秒）。Time.timeScale の影響を受けません")]
     [SerializeField, Min(0f)] private float fadeSeconds = 0.6f;
     [Tooltip("既存のフェード用 CanvasGroup。トランジション前は非表示にします")]
@@ -37,8 +37,6 @@ public sealed class RaceGoalDirection : MonoBehaviour
     private bool playing;
     private Material originalGraphicMaterial;
     private Material runtimeTransitionMaterial;
-    private bool continueRequested;
-    public bool IsWaitingForContinue { get; private set; }
 
     private void Awake()
     {
@@ -98,29 +96,20 @@ public sealed class RaceGoalDirection : MonoBehaviour
 
     private IEnumerator PlayGoalRoutine()
     {
-        continueRequested = false;
         yield return PlayPresentation(raceManager != null ? raceManager.PlayerData : null, raceManager);
         if (!IsHolding)
         {
             playing = false;
             yield break;
         }
-        IsWaitingForContinue = true;
-        ShowContinue();
-        yield return new WaitUntil(() => continueRequested);
-        IsWaitingForContinue = false;
-        HideContinue();
+        if (resultDelaySeconds > 0f)
+            yield return new WaitForSecondsRealtime(resultDelaySeconds);
 
-        // シーン設定ミスで画面を塞いだままにしない。ボタンで再試行できる。
-        while (!Application.CanStreamedLevelBeLoaded(resultSceneName))
+        if (!Application.CanStreamedLevelBeLoaded(resultSceneName))
         {
             Debug.LogError($"[RaceGoalDirection] シーン '{resultSceneName}' をBuild ProfilesのScene Listに追加してください。", this);
-            continueRequested = false;
-            IsWaitingForContinue = true;
-            ShowContinue();
-            yield return new WaitUntil(() => continueRequested);
-            IsWaitingForContinue = false;
-            HideContinue();
+            playing = false;
+            yield break;
         }
 
         RaceResultTransition resultTransition = FindFirstObjectByType<RaceResultTransition>();
@@ -261,7 +250,6 @@ public sealed class RaceGoalDirection : MonoBehaviour
     private void OnDisable()
     {
         StopAllCoroutines();
-        IsWaitingForContinue = false;
         playing = false;
         ResetPresentation();
         HideTransition();
@@ -288,16 +276,8 @@ public sealed class RaceGoalDirection : MonoBehaviour
     {
         StopAllCoroutines();
         playing = false;
-        continueRequested = false;
-        IsWaitingForContinue = false;
         ResetPresentation();
         HideTransition();
-    }
-
-    /// <summary>UI Button の OnClick からも呼び出せる。着陸・移動中の入力は無視。</summary>
-    public void ContinueToNextScene()
-    {
-        if (IsWaitingForContinue) continueRequested = true;
     }
 
     private void Log(string message)
@@ -334,10 +314,6 @@ public sealed class RaceGoalDirection : MonoBehaviour
     [SerializeField, Range(20f, 90f)] private float cinematicFieldOfView = 55f;
     [SerializeField] private LayerMask cameraObstacleMask = ~0;
 
-    [Header("次へ")]
-    [Tooltip("未設定なら画面下にNEXTボタンを生成。Enter / Space / ゲームパッド南ボタンでも進む")]
-    [SerializeField] private Button continueButton;
-
     public bool IsHolding { get; private set; }
     private bool active;
     private Vector3 desiredPosition;
@@ -351,16 +327,12 @@ public sealed class RaceGoalDirection : MonoBehaviour
     private float cameraFov;
     private float age;
     private float orbitAngle;
-    private bool continueVisible;
     private Rigidbody body;
     private bool bodyWasKinematic;
     private Vector3 bodyVelocity;
     private Vector3 bodyAngularVelocity;
     private readonly List<Collider> colliders = new List<Collider>();
     private readonly List<bool> colliderStates = new List<bool>();
-    private GameObject generatedCanvas;
-    private bool buttonWasActive;
-    private bool buttonWasInteractable;
     private CameraController cameraController;
     private bool cameraControllerWasEnabled;
     private RaceManager presentationRace;
@@ -632,86 +604,8 @@ public sealed class RaceGoalDirection : MonoBehaviour
         body.isKinematic = true;
     }
 
-    private void ShowContinue()
-    {
-        continueVisible = true;
-        if (continueButton == null) CreateContinueButton();
-        if (generatedCanvas != null) generatedCanvas.SetActive(true);
-        buttonWasActive = continueButton.gameObject.activeSelf;
-        buttonWasInteractable = continueButton.interactable;
-        continueButton.gameObject.SetActive(true);
-        continueButton.interactable = true;
-        continueButton.onClick.AddListener(Continue);
-        // Input SystemのEventSystemが既にある場合はそのまま使用する。
-        if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(continueButton.gameObject);
-    }
-
-    private void Update()
-    {
-        if (!continueVisible || !IsWaitingForContinue) return;
-        Keyboard keyboard = Keyboard.current;
-        Gamepad pad = Gamepad.current;
-        if ((keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame))
-            || (pad != null && pad.buttonSouth.wasPressedThisFrame)) Continue();
-    }
-
-    private void Continue() { ContinueToNextScene(); }
-
-    public void HideContinue()
-    {
-        if (continueButton != null && continueVisible)
-        {
-            continueButton.onClick.RemoveListener(Continue);
-            continueButton.gameObject.SetActive(buttonWasActive);
-            continueButton.interactable = buttonWasInteractable;
-        }
-        if (generatedCanvas != null) generatedCanvas.SetActive(false);
-        continueVisible = false;
-    }
-
-    private void CreateContinueButton()
-    {
-        generatedCanvas = new GameObject("Goal Continue UI", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        generatedCanvas.transform.SetParent(transform, false);
-        Canvas canvas = generatedCanvas.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 100;
-        CanvasScaler scaler = generatedCanvas.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        GameObject buttonObject = new GameObject("Next", typeof(RectTransform), typeof(Image), typeof(Button));
-        buttonObject.transform.SetParent(generatedCanvas.transform, false);
-        RectTransform rect = buttonObject.GetComponent<RectTransform>();
-        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.1f);
-        rect.sizeDelta = new Vector2(420f, 76f);
-        buttonObject.GetComponent<Image>().color = new Color(0.035f, 0.09f, 0.16f, 0.94f);
-        continueButton = buttonObject.GetComponent<Button>();
-        GameObject labelObject = new GameObject("Label", typeof(RectTransform), typeof(Text));
-        labelObject.transform.SetParent(buttonObject.transform, false);
-        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
-        labelRect.anchorMin = Vector2.zero;
-        labelRect.anchorMax = Vector2.one;
-        labelRect.sizeDelta = Vector2.zero;
-        Text text = labelObject.GetComponent<Text>();
-        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        text.text = "NEXT   /   ENTER";
-        text.fontSize = 26;
-        text.alignment = TextAnchor.MiddleCenter;
-        text.color = Color.white;
-        text.raycastTarget = false;
-        // EventSystemがない単独テストでもマウスボタンを使用できる。
-        if (EventSystem.current == null)
-        {
-            GameObject events = new GameObject("Goal EventSystem", typeof(EventSystem),
-                typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
-            events.transform.SetParent(generatedCanvas.transform, false);
-        }
-        buttonObject.SetActive(false);
-    }
-
     public void ResetPresentation()
     {
-        HideContinue();
         IsHolding = false;
         if (!active) return;
         active = false;

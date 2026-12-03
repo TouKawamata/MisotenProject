@@ -3,7 +3,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// コピーしたGameSceneにだけ配置する。ゴール演出後のEnterで呼ばれる。
+// ゴール演出後、リザルトへ切り替える直前に呼ばれる。
 public sealed class RaceResultTransition : MonoBehaviour
 {
     [SerializeField] private TMP_FontAsset _font;

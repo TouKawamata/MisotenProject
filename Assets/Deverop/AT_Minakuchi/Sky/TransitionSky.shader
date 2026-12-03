@@ -16,6 +16,7 @@ Shader "Minakuchi/TransitionSky"
         _CloudDensity ("雲の濃さ", Range(0.1,5)) = 2
         _Clock ("アニメーション時間", Float) = 0
         _SunDir ("太陽の方向", Vector) = (0,0.6,0.8,0)
+        [ToggleUI] _ShowSunDisk ("空に太陽を表示", Float) = 0
         _MoonDir ("月の方向", Vector) = (0,0.4,-0.8,0)
         [Toggle] _ShowMoon ("月を表示", Float) = 1
         _Wind ("雲の流れ", Vector) = (0.015,0.008,0,0)
@@ -43,6 +44,7 @@ Shader "Minakuchi/TransitionSky"
             float _ShowMoon;
             float _CloudThickness, _CloudDensity;
             float4 _SunDir, _MoonDir, _Wind, _CloudOffset;
+            float _ShowSunDisk;
             CBUFFER_END
             Varyings vert(Attributes i)
             {
@@ -86,7 +88,7 @@ Shader "Minakuchi/TransitionSky"
                 float starVisibility=max(localNight,_Space*0.85)*smoothstep(-0.04,0.12,d.y);
                 col+=stars(d)*starVisibility*2.5;
                 float s=dot(d,normalize(_SunDir.xyz));
-                float sunVisible=smoothstep(-0.012,0.012,_SunDir.y)*smoothstep(-0.002,0.003,d.y);
+                float sunVisible=_ShowSunDisk*smoothstep(-0.012,0.012,_SunDir.y)*smoothstep(-0.002,0.003,d.y);
                 col+=float3(1,0.84,0.55)*(smoothstep(0.99975,0.9999,s)*5+pow(saturate(s),180)*0.3)*sunVisible;
                 float m=dot(d,normalize(_MoonDir.xyz));
                 float moon=smoothstep(0.99935,0.99955,m);
