@@ -1,0 +1,279 @@
+using UnityEngine;
+
+// オンライン対戦用のゲームシーンで、レースの参加者を差し替え、自分のPlayerの状態とゴールをサーバーへ送る。
+// ・RaceManagerのInitialize（GameLifetimeScopeのAwake。実行順-5000）より前に参加者を決める必要があるので、実行順を-6000にしている。
+// ・オンラインのとき：CPUを外して相手（RemoteRacer）だけを参加させ、自分のグリッド番号を自分のSlotにする
+//   （Slot0はグリッド0、Slot1はグリッド1。相手は空いている方に入るので、2台のPCで並びがそろう）。
+// ・オンラインでないとき（このシーンを直接再生したとき）：何も変えず、相手（RemoteRacer）を隠す。CPUとの通常のレースになる。
+// ゴールの順位：相手の画面上の位置は通信の分だけ遅れているので、自分の画面だけでは僅差の順位を決められない。
+//   ・ゴールしたら、ゴールした瞬間のサーバーの時刻を送り、サーバーが順位を確定するまでRaceManagerにゴールの通知（演出・記録）を待たせる。
+//   ・確定したら、相手のゴールのタイムを自分のPCの時間に直してRaceManagerへ渡す（順位はタイム順に並ぶので、確定した順位と同じになる）。
+//   ・順位の表示（RankImageView）は、ゴールの手前（Hide Rank Distance）から確定するまで隠す（表示が入れ替わって見えないように）。
+[DefaultExecutionOrder(-6000)]
+public class NetworkRaceBootstrapper : MonoBehaviour
+{
+    [SerializeField] private RaceManager _raceManager;
+
+    [Tooltip("自分のPlayer。この位置・状態を送る")]
+    [SerializeField] private PlayerManager _playerManager;
+
+    [Tooltip("相手のプレイヤー")]
+    [SerializeField] private RemoteRacer _remoteRacer;
+
+    [Tooltip("オンラインのときに止めるCPU（RaceManagerのCPUの欄に入っているもの）。Tools > Network > Create Network Scenes で自動で入る")]
+    [SerializeField] private GameObject[] _cpuObjectsToDisable;
+
+    [Header("送信")]
+    [Tooltip("自分の状態を1秒に何回送るか")]
+    [SerializeField] private float _sendRate = 30f;
+
+    [Header("ゴールの順位")]
+    [Tooltip("ゴールまでの残りがこの距離（m）になったら、順位の表示を隠す。順位が確定したら出し直す")]
+    [SerializeField] private float _hideRankDistance = 50f;
+
+    [Tooltip("ゴールしてから、サーバーの確定をこの秒数待っても来なければ、自分の画面の順位で進める（サーバーが落ちたときなど）")]
+    [SerializeField] private float _confirmTimeout = 2f;
+
+    [SerializeField] private bool _showDebugLogs = true;
+
+    private NetworkSession _session;
+    private int _localSlot;
+    private int _remoteSlot;
+    private float _sendTimer;
+    private bool _isSubscribed;
+    private RankImageView[] _rankViews = new RankImageView[0];
+
+    private bool _isFinishSent;
+    private double _localFinishServerTime;
+    private float _finishSentRealtime;
+    private bool _isPlayerFinishAnnounced;
+
+    // RaceManagerへ渡した、相手のゴールのサーバーの時刻（同じ値を何度も渡さないため）。
+    private double _appliedRemoteFinishServerTime = double.NaN;
+
+    public bool IsOnline => _session != null;
+
+    private void Awake()
+    {
+        NetworkSession session = NetworkSession.Current;
+        if (session == null || session.Role != ENetworkRole.Client || session.LocalSlot < 0)
+        {
+            if (_remoteRacer != null)
+            {
+                _remoteRacer.gameObject.SetActive(false);
+            }
+
+            Log("オンラインではないため、通常のレースにします");
+            return;
+        }
+
+        if (_raceManager == null || _playerManager == null || _remoteRacer == null)
+        {
+            Debug.LogError("NetworkRaceBootstrapper: Race Manager / Player Manager / Remote Racer が未設定です", this);
+            return;
+        }
+
+        _session = session;
+        _localSlot = session.LocalSlot;
+        _remoteSlot = _localSlot == 0 ? 1 : 0;
+        _remoteRacer.SetSlot(_remoteSlot);
+
+        if (_cpuObjectsToDisable != null)
+        {
+            foreach (GameObject cpu in _cpuObjectsToDisable)
+            {
+                if (cpu != null)
+                {
+                    cpu.SetActive(false);
+                }
+            }
+        }
+
+        _raceManager.OverrideParticipants(_localSlot, new[] { _remoteRacer.gameObject });
+        Log($"オンライン：自分は{NetworkSession.GetPlayerName(_localSlot)}（グリッド{_localSlot}）、相手は{NetworkSession.GetPlayerName(_remoteSlot)}");
+    }
+
+    private void Start()
+    {
+        if (_session == null)
+        {
+            return;
+        }
+
+        _raceManager.RacerFinished += OnRacerFinished;
+        _raceManager.SetPlayerFinishGate(CanAnnouncePlayerFinish);
+        _session.ResultsChanged += OnResultsChanged;
+        _isSubscribed = true;
+
+        _rankViews = FindObjectsByType<RankImageView>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+    }
+
+    private void OnDestroy()
+    {
+        if (!_isSubscribed)
+        {
+            return;
+        }
+
+        if (_raceManager != null)
+        {
+            _raceManager.RacerFinished -= OnRacerFinished;
+            _raceManager.SetPlayerFinishGate(null);
+        }
+
+        // NetworkSessionはシーンをまたいで残るので、必ず外す。
+        if (_session != null)
+        {
+            _session.ResultsChanged -= OnResultsChanged;
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (_session == null || NetworkSession.Current != _session)
+        {
+            return;
+        }
+
+        SendStateIfNeeded();
+        UpdateRankVisibility();
+    }
+
+    // カウントダウン中・ゴール後も送る（相手の画面で、グリッドに並んだ姿・止まるまでの姿も見えるように）。
+    private void SendStateIfNeeded()
+    {
+        _sendTimer += Time.unscaledDeltaTime;
+        float interval = _sendRate > 0f ? 1f / _sendRate : 0f;
+        if (_sendTimer < interval)
+        {
+            return;
+        }
+
+        _sendTimer = interval > 0f ? _sendTimer % interval : 0f;
+        Transform player = _playerManager.Transform;
+        _session.SendLocalState(player.position, player.rotation, _playerManager.IsBoosting, _playerManager.IsShielding, _playerManager.IsStunned);
+    }
+
+    // ゴールの手前から、自分のゴールが通知される（順位が確定する）まで隠す。
+    private void UpdateRankVisibility()
+    {
+        IReadOnlyRacerData data = _raceManager.PlayerData;
+        bool isHidden = false;
+        if (data != null && !_isPlayerFinishAnnounced && _raceManager.GoalDistance > 0f)
+        {
+            isHidden = data.IsFinished || _raceManager.GoalDistance - data.DistanceOnCourse <= _hideRankDistance;
+        }
+
+        foreach (RankImageView view in _rankViews)
+        {
+            if (view != null)
+            {
+                view.SetSuppressed(isHidden);
+            }
+        }
+    }
+
+    // RaceManagerが、Playerのゴールを通知してよいか毎フレーム聞いてくる（ゴールしたフレームから）。
+    private bool CanAnnouncePlayerFinish()
+    {
+        if (!_isFinishSent)
+        {
+            SendPlayerFinish();
+        }
+
+        if (NetworkSession.Current != _session || !_session.IsRunning)
+        {
+            Log("サーバーとつながっていないため、自分の画面の順位で進めます");
+            return true;
+        }
+
+        if (_session.GetConfirmedRank(_localSlot) == 0)
+        {
+            if (Time.unscaledTime - _finishSentRealtime < _confirmTimeout)
+            {
+                return false;
+            }
+
+            Debug.LogWarning($"NetworkRaceBootstrapper: {_confirmTimeout}秒待っても順位が確定しないため、自分の画面の順位で進めます", this);
+            return true;
+        }
+
+        ApplyRemoteFinish();
+        return true;
+    }
+
+    // ゴールしたフレームのうちに送る（RaceManagerのTickの中から呼ばれる）。サーバーの時刻は、ゴールした瞬間に合わせる。
+    private void SendPlayerFinish()
+    {
+        IReadOnlyRacerData data = _raceManager.PlayerData;
+        _localFinishServerTime = _session.ServerTime - (_raceManager.ElapsedTime - data.FinishTime);
+        _finishSentRealtime = Time.unscaledTime;
+        _isFinishSent = true;
+        _session.SendFinish(_localFinishServerTime, data.FinishTime);
+        Log($"ゴールを送りました（{data.FinishTime:F2}秒、サーバーの時刻 {_localFinishServerTime:F3}）。順位の確定を待ちます");
+    }
+
+    private void OnResultsChanged()
+    {
+        ApplyRemoteFinish();
+    }
+
+    // 相手のゴールを、自分のPCの時間（GOからの秒数）に直してRaceManagerへ渡す。
+    // 自分がゴール済みなら、自分のタイム＋サーバーの時刻の差（順位の比較が正確になる）。まだなら、今の経過時間から逆算する。
+    private void ApplyRemoteFinish()
+    {
+        double remoteFinishServerTime = _session.GetFinishServerTime(_remoteSlot);
+        if (double.IsNaN(remoteFinishServerTime) || remoteFinishServerTime == _appliedRemoteFinishServerTime)
+        {
+            return;
+        }
+
+        IReadOnlyRacerData player = _raceManager.PlayerData;
+        float localTime;
+        if (_isFinishSent)
+        {
+            localTime = player.FinishTime + (float)(remoteFinishServerTime - _localFinishServerTime);
+
+            // 同じ時刻のときなど、確定した順位と前後が逆にならないようにする。
+            int localRank = _session.GetConfirmedRank(_localSlot);
+            int remoteRank = _session.GetConfirmedRank(_remoteSlot);
+            if (localRank != 0 && remoteRank != 0)
+            {
+                if (remoteRank < localRank && localTime >= player.FinishTime)
+                {
+                    localTime = player.FinishTime - 0.001f;
+                }
+                else if (remoteRank > localRank && localTime <= player.FinishTime)
+                {
+                    localTime = player.FinishTime + 0.001f;
+                }
+            }
+        }
+        else
+        {
+            localTime = _raceManager.ElapsedTime - (float)(_session.ServerTime - remoteFinishServerTime);
+        }
+
+        _appliedRemoteFinishServerTime = remoteFinishServerTime;
+        _raceManager.ConfirmRacerFinish(_remoteRacer.gameObject, localTime);
+    }
+
+    private void OnRacerFinished(IReadOnlyRacerData data)
+    {
+        if (!data.IsPlayer)
+        {
+            return;
+        }
+
+        _isPlayerFinishAnnounced = true;
+        Log($"自分のゴールを通知：{data.CurrentRank}位（サーバーの確定：{_session.GetConfirmedRank(_localSlot)}位）");
+    }
+
+    private void Log(string message)
+    {
+        if (_showDebugLogs)
+        {
+            Debug.Log($"NetworkRaceBootstrapper: {message}", this);
+        }
+    }
+}

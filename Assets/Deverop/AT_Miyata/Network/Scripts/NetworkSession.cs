@@ -1,0 +1,786 @@
+using System;
+using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+// オンライン対戦の接続と通信をまとめる窓口（シーンをまたいで残る。static Current）。
+// 構成：サーバー（描画しなくてよい。プレイヤーはいない）＋プレイヤー2人（Client）。
+// ・各プレイヤーのPCが自分のPlayerを計算し、位置・状態をサーバーへ送る。サーバーはもう1人へ中継する。
+// ・サーバーは、プレイヤーの番号（Slot。0か1）の割り当て、ゲームシーンの読み込みの指示、スタートの時刻の決定、ゴールの記録の確定を受け持つ。
+// NetworkObjectは使わず、名前付きメッセージ（CustomMessagingManager）だけでやりとりする。
+// ゲームシーンは各Clientが自分で読み込む（NetworkManagerのシーン管理は使わない）。サーバーはロビーのシーンのまま待つ。
+public class NetworkSession : MonoBehaviour
+{
+    public const int MaxPlayers = 2;
+    public const ushort DefaultPort = 7777;
+
+    // ゴールした人の順位を確定するまでに待つ秒数（サーバーの時刻で）。もう1人がそれより早くゴールしていれば、この間に知らせが届く
+    // （LANの通信の遅れ＋Clientのサーバーの時刻の推定の遅れより長くする）。
+    public const double FinishConfirmMargin = 0.3d;
+
+    private const string SlotMessage = "MR.Slot";
+    private const string LoadMessage = "MR.Load";
+    private const string ReadyMessage = "MR.Ready";
+    private const string StartMessage = "MR.Start";
+    private const string StateMessage = "MR.State";
+    private const string FinishMessage = "MR.Finish";
+    private const string ResultMessage = "MR.Result";
+    private const string LeftMessage = "MR.Left";
+
+    // 補間用に1人分で持っておく状態の数（30回/秒で約2秒分）。
+    private const int MaxSnapshotsPerSlot = 64;
+
+    private const byte FlagBoosting = 1 << 0;
+    private const byte FlagShielding = 1 << 1;
+    private const byte FlagStunned = 1 << 2;
+
+    private enum EServerPhase
+    {
+        // 2人そろうのを待っている。
+        Lobby,
+
+        // ゲームシーンを読み込ませて、2人の準備を待っている。
+        Loading,
+
+        // スタートの時刻を送った後。
+        Racing,
+    }
+
+    private NetworkManager _networkManager;
+    private UnityTransport _transport;
+
+    // サーバー側：ClientのIDとSlotの対応。
+    private readonly Dictionary<ulong, int> _slotByClientId = new Dictionary<ulong, int>();
+    private readonly bool[] _isSlotReady = new bool[MaxPlayers];
+    private EServerPhase _serverPhase = EServerPhase.Lobby;
+    private string _gameSceneName;
+    private float _startDelay = 1f;
+
+    // 両方：ゴールの記録（Slotごと。まだならNaN）。タイムは本人のPCで測ったGOからの秒数（表示用）。
+    private readonly float[] _finishTimes = new float[MaxPlayers];
+
+    // 両方：ゴールした瞬間のサーバーの時刻（まだならNaN）。2台で同じ時計なので、順位はこれで決める。
+    private readonly double[] _finishServerTimes = new double[MaxPlayers];
+
+    // 両方：サーバーが確定した順位（まだなら0）。
+    private readonly int[] _confirmedRanks = new int[MaxPlayers];
+
+    // Client側：届いた相手の状態（Slotごと、古い順）。
+    private readonly List<NetworkRacerSnapshot>[] _snapshots = new List<NetworkRacerSnapshot>[MaxPlayers];
+
+    // Client側：接続中のSlot（自分も含む。サーバーから切断の知らせが来たらfalse）。
+    private readonly bool[] _isSlotConnected = new bool[MaxPlayers];
+
+    public static NetworkSession Current { get; private set; }
+
+    public ENetworkRole Role { get; private set; } = ENetworkRole.None;
+
+    // 自分のSlot（0か1）。サーバー・未割り当てのときは-1。
+    public int LocalSlot { get; private set; } = -1;
+
+    // スタートの時刻（サーバーの時間軸の秒）。まだ届いていなければNaN。
+    public double RaceStartServerTime { get; private set; } = double.NaN;
+
+    public bool HasRaceStartTime => !double.IsNaN(RaceStartServerTime);
+
+    // 画面に出す、今の状態の説明。
+    public string StatusText { get; private set; } = "";
+
+    // サーバーの時間軸の今の時刻（秒）。Clientでは推定値。
+    public double ServerTime => _networkManager != null ? _networkManager.ServerTime.Time : 0d;
+
+    public bool IsRunning => _networkManager != null && _networkManager.IsListening;
+
+    public int ConnectedPlayerCount => Role == ENetworkRole.Server ? _slotByClientId.Count : CountConnectedSlots();
+
+    // ゴールの記録が変わったとき。
+    public event Action ResultsChanged;
+
+    // 相手が切断したとき（引数はSlot）。
+    public event Action<int> PlayerLeft;
+
+    // サーバーとして起動する。gameSceneNameは、2人そろったときに各Clientへ読み込ませるシーン。
+    public static NetworkSession StartServer(ushort port, string gameSceneName)
+    {
+        NetworkSession session = Create();
+        session._gameSceneName = gameSceneName;
+        session.Role = ENetworkRole.Server;
+        session._transport.SetConnectionData("0.0.0.0", port);
+        session._networkManager.ConnectionApprovalCallback = session.ApproveConnection;
+        session._networkManager.OnClientConnectedCallback += session.OnServerClientConnected;
+        session._networkManager.OnClientDisconnectCallback += session.OnServerClientDisconnected;
+
+        if (!session._networkManager.StartServer())
+        {
+            session.Fail($"サーバーを起動できませんでした（ポート {port} が使われているかもしれません）");
+            return null;
+        }
+
+        session.RegisterServerHandlers();
+        session.StatusText = $"サーバー起動中（ポート {port}）。プレイヤーを待っています 0/{MaxPlayers}";
+        session.Log(session.StatusText);
+        return session;
+    }
+
+    public static NetworkSession StartClient(string address, ushort port)
+    {
+        NetworkSession session = Create();
+        session.Role = ENetworkRole.Client;
+        session._transport.SetConnectionData(address, port);
+        session._networkManager.OnClientConnectedCallback += session.OnClientConnected;
+        session._networkManager.OnClientDisconnectCallback += session.OnClientDisconnected;
+
+        if (!session._networkManager.StartClient())
+        {
+            session.Fail($"{address}:{port} へ接続を始められませんでした");
+            return null;
+        }
+
+        session.RegisterClientHandlers();
+        session.StatusText = $"{address}:{port} へ接続中…";
+        session.Log(session.StatusText);
+        return session;
+    }
+
+    // 接続を切って、このオブジェクトを消す。
+    public void Shutdown()
+    {
+        if (_networkManager != null && _networkManager.IsListening)
+        {
+            _networkManager.Shutdown();
+        }
+
+        Destroy(gameObject);
+    }
+
+    // スタートの時刻を受け取ってから、サーバーへ準備ができたことを知らせる（ゲームシーンの配置が終わった後に呼ぶ）。
+    public void SendReady()
+    {
+        SendToServer(ReadyMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe((byte)0));
+    }
+
+    // 自分のPlayerの状態を送る（毎フレーム呼んでよい。届かなくても次で上書きされる）。
+    public void SendLocalState(Vector3 position, Quaternion rotation, bool isBoosting, bool isShielding, bool isStunned)
+    {
+        if (LocalSlot < 0)
+        {
+            return;
+        }
+
+        byte flags = 0;
+        if (isBoosting)
+        {
+            flags |= FlagBoosting;
+        }
+
+        if (isShielding)
+        {
+            flags |= FlagShielding;
+        }
+
+        if (isStunned)
+        {
+            flags |= FlagStunned;
+        }
+
+        double time = ServerTime;
+        int slot = LocalSlot;
+        SendToServer(StateMessage, NetworkDelivery.UnreliableSequenced, (ref FastBufferWriter writer) =>
+        {
+            WriteState(ref writer, slot, time, position, rotation, flags);
+        });
+    }
+
+    // ゴールを送る。finishServerTimeはゴールした瞬間のサーバーの時刻、finishTimeはGOからの秒数（表示用）。
+    public void SendFinish(double finishServerTime, float finishTime)
+    {
+        SendToServer(FinishMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) =>
+        {
+            writer.WriteValueSafe(finishServerTime);
+            writer.WriteValueSafe(finishTime);
+        });
+    }
+
+    // 相手の状態（古い順）。まだ届いていなければ空。
+    public IReadOnlyList<NetworkRacerSnapshot> GetSnapshots(int slot)
+    {
+        if (slot < 0 || slot >= MaxPlayers)
+        {
+            return Array.Empty<NetworkRacerSnapshot>();
+        }
+
+        return _snapshots[slot];
+    }
+
+    public bool IsSlotConnected(int slot)
+    {
+        return slot >= 0 && slot < MaxPlayers && _isSlotConnected[slot];
+    }
+
+    // ゴールの記録。まだゴールしていなければNaN。
+    public float GetFinishTime(int slot)
+    {
+        return slot >= 0 && slot < MaxPlayers ? _finishTimes[slot] : float.NaN;
+    }
+
+    // ゴールした瞬間のサーバーの時刻。まだゴールしていなければNaN。
+    public double GetFinishServerTime(int slot)
+    {
+        return slot >= 0 && slot < MaxPlayers ? _finishServerTimes[slot] : double.NaN;
+    }
+
+    // サーバーが確定した順位。まだ確定していなければ0。
+    public int GetConfirmedRank(int slot)
+    {
+        return slot >= 0 && slot < MaxPlayers ? _confirmedRanks[slot] : 0;
+    }
+
+    public static string GetPlayerName(int slot)
+    {
+        return $"Player {slot + 1}";
+    }
+
+    private void Awake()
+    {
+        for (int i = 0; i < MaxPlayers; i++)
+        {
+            _snapshots[i] = new List<NetworkRacerSnapshot>(MaxSnapshotsPerSlot);
+        }
+
+        ResetRaceState();
+    }
+
+    private void OnDestroy()
+    {
+        if (Current == this)
+        {
+            Current = null;
+        }
+    }
+
+    // NetworkManagerは、Awakeの時点で設定（NetworkConfig）が入っている必要があるので、止めたGameObjectに部品を付けて設定してから動かす。
+    private static NetworkSession Create()
+    {
+        if (Current != null)
+        {
+            Current.Shutdown();
+        }
+
+        var gameObject = new GameObject("NetworkSession");
+        gameObject.SetActive(false);
+
+        UnityTransport transport = gameObject.AddComponent<UnityTransport>();
+        NetworkManager networkManager = gameObject.AddComponent<NetworkManager>();
+        networkManager.NetworkConfig = new NetworkConfig
+        {
+            NetworkTransport = transport,
+            ConnectionApproval = true,
+            EnableSceneManagement = false,
+        };
+
+        NetworkSession session = gameObject.AddComponent<NetworkSession>();
+        session._networkManager = networkManager;
+        session._transport = transport;
+        Current = session;
+
+        gameObject.SetActive(true);
+        DontDestroyOnLoad(gameObject);
+        return session;
+    }
+
+    private void Fail(string message)
+    {
+        Debug.LogError($"NetworkSession: {message}");
+        Shutdown();
+    }
+
+    private void ResetRaceState()
+    {
+        RaceStartServerTime = double.NaN;
+        for (int i = 0; i < MaxPlayers; i++)
+        {
+            _finishTimes[i] = float.NaN;
+            _finishServerTimes[i] = double.NaN;
+            _confirmedRanks[i] = 0;
+            _isSlotReady[i] = false;
+            _snapshots[i]?.Clear();
+        }
+    }
+
+    // ===== サーバー =====
+
+    private void RegisterServerHandlers()
+    {
+        CustomMessagingManager messaging = _networkManager.CustomMessagingManager;
+        messaging.RegisterNamedMessageHandler(ReadyMessage, OnServerReady);
+        messaging.RegisterNamedMessageHandler(StateMessage, OnServerState);
+        messaging.RegisterNamedMessageHandler(FinishMessage, OnServerFinish);
+    }
+
+    // レースの途中・満員のときは参加させない。プレイヤーのオブジェクトは作らない。
+    private void ApproveConnection(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
+    {
+        response.CreatePlayerObject = false;
+        if (_serverPhase != EServerPhase.Lobby)
+        {
+            response.Approved = false;
+            response.Reason = "レース中のため参加できません";
+            return;
+        }
+
+        if (_slotByClientId.Count >= MaxPlayers)
+        {
+            response.Approved = false;
+            response.Reason = "満員のため参加できません";
+            return;
+        }
+
+        response.Approved = true;
+    }
+
+    private void OnServerClientConnected(ulong clientId)
+    {
+        if (clientId == NetworkManager.ServerClientId)
+        {
+            return;
+        }
+
+        int slot = FindFreeSlot();
+        if (slot < 0)
+        {
+            _networkManager.DisconnectClient(clientId, "満員のため参加できません");
+            return;
+        }
+
+        _slotByClientId[clientId] = slot;
+        SendToClient(clientId, SlotMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(slot));
+        StatusText = $"プレイヤーを待っています {_slotByClientId.Count}/{MaxPlayers}";
+        Log($"{GetPlayerName(slot)} が参加（Client {clientId}）。{StatusText}");
+
+        if (_slotByClientId.Count >= MaxPlayers)
+        {
+            StartLoading();
+        }
+    }
+
+    private void OnServerClientDisconnected(ulong clientId)
+    {
+        if (!_slotByClientId.TryGetValue(clientId, out int slot))
+        {
+            return;
+        }
+
+        _slotByClientId.Remove(clientId);
+        Log($"{GetPlayerName(slot)} が切断（Client {clientId}）");
+
+        if (_slotByClientId.Count == 0)
+        {
+            // 全員いなくなったら、次の対戦を受け付ける。
+            _serverPhase = EServerPhase.Lobby;
+            ResetRaceState();
+            StatusText = $"プレイヤーを待っています 0/{MaxPlayers}";
+            return;
+        }
+
+        if (_serverPhase == EServerPhase.Lobby)
+        {
+            StatusText = $"プレイヤーを待っています {_slotByClientId.Count}/{MaxPlayers}";
+            return;
+        }
+
+        StatusText = $"{GetPlayerName(slot)} が切断しました。残りのプレイヤーが抜けると次の対戦を受け付けます";
+        SendToAllClients(LeftMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(slot));
+    }
+
+    private void StartLoading()
+    {
+        _serverPhase = EServerPhase.Loading;
+        ResetRaceState();
+        string sceneName = _gameSceneName;
+        SendToAllClients(LoadMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(sceneName));
+        StatusText = "ゲームシーンを読み込んでいます";
+        Log($"2人そろったので、{sceneName} を読み込ませます");
+    }
+
+    private void OnServerReady(ulong senderClientId, FastBufferReader reader)
+    {
+        if (_serverPhase != EServerPhase.Loading || !_slotByClientId.TryGetValue(senderClientId, out int slot))
+        {
+            return;
+        }
+
+        _isSlotReady[slot] = true;
+        Log($"{GetPlayerName(slot)} の準備ができました");
+
+        for (int i = 0; i < MaxPlayers; i++)
+        {
+            if (!_isSlotReady[i])
+            {
+                return;
+            }
+        }
+
+        // 2人とも準備ができたら、少し先の時刻を同時に始める時刻として送る（届くまでの遅れを吸収するため）。
+        double startTime = ServerTime + _startDelay;
+        RaceStartServerTime = startTime;
+        _serverPhase = EServerPhase.Racing;
+        SendToAllClients(StartMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(startTime));
+        StatusText = "レース中";
+        Log($"スタートの時刻を送りました（{startTime:F2}）");
+    }
+
+    // 送り主のSlotはサーバーが持っている対応で決める（送られてきたSlotは使わない）。もう1人へそのまま中継する。
+    private void OnServerState(ulong senderClientId, FastBufferReader reader)
+    {
+        if (!_slotByClientId.TryGetValue(senderClientId, out int slot))
+        {
+            return;
+        }
+
+        ReadState(ref reader, out _, out double time, out Vector3 position, out Quaternion rotation, out byte flags);
+        foreach (KeyValuePair<ulong, int> pair in _slotByClientId)
+        {
+            if (pair.Key == senderClientId)
+            {
+                continue;
+            }
+
+            SendToClient(pair.Key, StateMessage, NetworkDelivery.UnreliableSequenced, (ref FastBufferWriter writer) =>
+            {
+                WriteState(ref writer, slot, time, position, rotation, flags);
+            });
+        }
+    }
+
+    private void OnServerFinish(ulong senderClientId, FastBufferReader reader)
+    {
+        if (!_slotByClientId.TryGetValue(senderClientId, out int slot))
+        {
+            return;
+        }
+
+        reader.ReadValueSafe(out double finishServerTime);
+        reader.ReadValueSafe(out float finishTime);
+        if (!double.IsNaN(_finishServerTimes[slot]))
+        {
+            return;
+        }
+
+        _finishServerTimes[slot] = finishServerTime;
+        _finishTimes[slot] = finishTime;
+        Log($"{GetPlayerName(slot)} がゴール（{finishTime:F2}秒、サーバーの時刻 {finishServerTime:F3}、今 {ServerTime:F3}）");
+        ConfirmRanks();
+    }
+
+    private void Update()
+    {
+        if (Role == ENetworkRole.Server && _serverPhase == EServerPhase.Racing)
+        {
+            ConfirmRanks();
+        }
+    }
+
+    // ゴールした人の順位を確定する。確定してよいのは、もっと早くゴールした人がもう来ないと分かったとき：
+    // ゴールしてからFinishConfirmMarginがたった、または接続している全員がゴールした。
+    // 順位＝自分より早くゴールした人の数＋1（同じ時刻ならSlotの小さい方を先にする）。確定が増えたら全員へ送る。
+    private void ConfirmRanks()
+    {
+        bool isAllFinished = true;
+        foreach (int slot in _slotByClientId.Values)
+        {
+            if (double.IsNaN(_finishServerTimes[slot]))
+            {
+                isAllFinished = false;
+            }
+        }
+
+        bool isChanged = false;
+        for (int slot = 0; slot < MaxPlayers; slot++)
+        {
+            double time = _finishServerTimes[slot];
+            if (_confirmedRanks[slot] != 0 || double.IsNaN(time))
+            {
+                continue;
+            }
+
+            if (!isAllFinished && ServerTime < time + FinishConfirmMargin)
+            {
+                continue;
+            }
+
+            int rank = 1;
+            for (int other = 0; other < MaxPlayers; other++)
+            {
+                double otherTime = _finishServerTimes[other];
+                if (other != slot && !double.IsNaN(otherTime) && (otherTime < time || (otherTime == time && other < slot)))
+                {
+                    rank++;
+                }
+            }
+
+            _confirmedRanks[slot] = rank;
+            isChanged = true;
+            Log($"{GetPlayerName(slot)} の順位を確定：{rank}位");
+        }
+
+        if (isChanged)
+        {
+            BroadcastResults();
+            ResultsChanged?.Invoke();
+        }
+    }
+
+    private void BroadcastResults()
+    {
+        float[] times = (float[])_finishTimes.Clone();
+        double[] serverTimes = (double[])_finishServerTimes.Clone();
+        int[] ranks = (int[])_confirmedRanks.Clone();
+        SendToAllClients(ResultMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) =>
+        {
+            writer.WriteValueSafe(times.Length);
+            for (int i = 0; i < times.Length; i++)
+            {
+                writer.WriteValueSafe(times[i]);
+                writer.WriteValueSafe(serverTimes[i]);
+                writer.WriteValueSafe(ranks[i]);
+            }
+        });
+    }
+
+    private int FindFreeSlot()
+    {
+        for (int slot = 0; slot < MaxPlayers; slot++)
+        {
+            if (!_slotByClientId.ContainsValue(slot))
+            {
+                return slot;
+            }
+        }
+
+        return -1;
+    }
+
+    // ===== Client =====
+
+    private void RegisterClientHandlers()
+    {
+        CustomMessagingManager messaging = _networkManager.CustomMessagingManager;
+        messaging.RegisterNamedMessageHandler(SlotMessage, OnClientSlot);
+        messaging.RegisterNamedMessageHandler(LoadMessage, OnClientLoad);
+        messaging.RegisterNamedMessageHandler(StartMessage, OnClientStart);
+        messaging.RegisterNamedMessageHandler(StateMessage, OnClientState);
+        messaging.RegisterNamedMessageHandler(ResultMessage, OnClientResult);
+        messaging.RegisterNamedMessageHandler(LeftMessage, OnClientLeft);
+    }
+
+    private void OnClientConnected(ulong clientId)
+    {
+        if (clientId != _networkManager.LocalClientId)
+        {
+            return;
+        }
+
+        StatusText = "接続しました。番号の割り当てを待っています";
+        Log(StatusText);
+    }
+
+    private void OnClientDisconnected(ulong clientId)
+    {
+        if (clientId != _networkManager.LocalClientId && clientId != NetworkManager.ServerClientId)
+        {
+            return;
+        }
+
+        string reason = _networkManager.DisconnectReason;
+        StatusText = string.IsNullOrEmpty(reason) ? "サーバーから切断されました" : $"切断されました：{reason}";
+        Log(StatusText);
+        for (int i = 0; i < MaxPlayers; i++)
+        {
+            _isSlotConnected[i] = false;
+        }
+    }
+
+    private void OnClientSlot(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int slot);
+        LocalSlot = slot;
+        _isSlotConnected[slot] = true;
+        StatusText = $"{GetPlayerName(slot)} として参加しました。もう1人を待っています";
+        Log(StatusText);
+    }
+
+    private void OnClientLoad(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out string sceneName);
+        ResetRaceState();
+        for (int i = 0; i < MaxPlayers; i++)
+        {
+            _isSlotConnected[i] = true;
+        }
+
+        if (!Application.CanStreamedLevelBeLoaded(sceneName))
+        {
+            Debug.LogError($"NetworkSession: シーン '{sceneName}' がBuild ProfilesのScene Listにありません（Tools > Network > Create Network Scenes で追加されます）");
+            return;
+        }
+
+        StatusText = "レース";
+        Log($"{sceneName} を読み込みます");
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(sceneName);
+    }
+
+    private void OnClientStart(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out double startTime);
+        RaceStartServerTime = startTime;
+        Log($"スタートの時刻を受け取りました（{startTime:F2}、今 {ServerTime:F2}）");
+    }
+
+    private void OnClientState(ulong senderClientId, FastBufferReader reader)
+    {
+        ReadState(ref reader, out int slot, out double time, out Vector3 position, out Quaternion rotation, out byte flags);
+        if (slot < 0 || slot >= MaxPlayers || slot == LocalSlot)
+        {
+            return;
+        }
+
+        List<NetworkRacerSnapshot> list = _snapshots[slot];
+
+        // 順番が入れ替わって届いた古いものは捨てる。
+        if (list.Count > 0 && time <= list[list.Count - 1].ServerTime)
+        {
+            return;
+        }
+
+        if (list.Count >= MaxSnapshotsPerSlot)
+        {
+            list.RemoveAt(0);
+        }
+
+        list.Add(new NetworkRacerSnapshot
+        {
+            ServerTime = time,
+            Position = position,
+            Rotation = rotation,
+            IsBoosting = (flags & FlagBoosting) != 0,
+            IsShielding = (flags & FlagShielding) != 0,
+            IsStunned = (flags & FlagStunned) != 0,
+        });
+    }
+
+    private void OnClientResult(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int count);
+        for (int i = 0; i < count; i++)
+        {
+            reader.ReadValueSafe(out float time);
+            reader.ReadValueSafe(out double serverTime);
+            reader.ReadValueSafe(out int rank);
+            if (i < MaxPlayers)
+            {
+                _finishTimes[i] = time;
+                _finishServerTimes[i] = serverTime;
+                _confirmedRanks[i] = rank;
+            }
+        }
+
+        ResultsChanged?.Invoke();
+    }
+
+    private void OnClientLeft(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int slot);
+        if (slot < 0 || slot >= MaxPlayers)
+        {
+            return;
+        }
+
+        _isSlotConnected[slot] = false;
+        Log($"{GetPlayerName(slot)} が切断しました");
+        PlayerLeft?.Invoke(slot);
+    }
+
+    private int CountConnectedSlots()
+    {
+        int count = 0;
+        foreach (bool isConnected in _isSlotConnected)
+        {
+            if (isConnected)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    // ===== 送受信の共通部分 =====
+
+    private delegate void WriteAction(ref FastBufferWriter writer);
+
+    private static void WriteState(ref FastBufferWriter writer, int slot, double time, Vector3 position, Quaternion rotation, byte flags)
+    {
+        writer.WriteValueSafe(slot);
+        writer.WriteValueSafe(time);
+        writer.WriteValueSafe(position);
+        writer.WriteValueSafe(rotation);
+        writer.WriteValueSafe(flags);
+    }
+
+    private static void ReadState(ref FastBufferReader reader, out int slot, out double time, out Vector3 position, out Quaternion rotation, out byte flags)
+    {
+        reader.ReadValueSafe(out slot);
+        reader.ReadValueSafe(out time);
+        reader.ReadValueSafe(out position);
+        reader.ReadValueSafe(out rotation);
+        reader.ReadValueSafe(out flags);
+    }
+
+    private void SendToServer(string messageName, NetworkDelivery delivery, WriteAction write)
+    {
+        if (Role != ENetworkRole.Client || !IsRunning || !_networkManager.IsConnectedClient)
+        {
+            return;
+        }
+
+        SendToClient(NetworkManager.ServerClientId, messageName, delivery, write);
+    }
+
+    private void SendToClient(ulong clientId, string messageName, NetworkDelivery delivery, WriteAction write)
+    {
+        var writer = new FastBufferWriter(256, Allocator.Temp);
+        try
+        {
+            write(ref writer);
+            _networkManager.CustomMessagingManager.SendNamedMessage(messageName, clientId, writer, delivery);
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
+
+    private void SendToAllClients(string messageName, NetworkDelivery delivery, WriteAction write)
+    {
+        foreach (ulong clientId in _slotByClientId.Keys)
+        {
+            SendToClient(clientId, messageName, delivery, write);
+        }
+    }
+
+    private void Log(string message)
+    {
+        Debug.Log($"NetworkSession: {message}");
+    }
+}
+
+public enum ENetworkRole
+{
+    None,
+    Server,
+    Client,
+}
