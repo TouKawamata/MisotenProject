@@ -13,13 +13,13 @@ using UnityEngine.Events;
 /// MovingVehicle
 /// ├─ Rigidbody
 /// ├─ BoxCollider または子Hitbox
-/// ├─ CourseSplineKnockbackVehicle
+/// ├─ SplineKnockbackVehicle
 /// └─ VisualRoot
 ///     └─ 任意の車・電車メッシュ
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Rigidbody))]
-public sealed class CourseSplineKnockbackVehicle : MonoBehaviour
+public sealed class SplineKnockbackVehicle : MonoBehaviour
 {
     private const string RacerLayerName = "Racer";
     private const float MinDirectionSqrMagnitude = 0.0001f;
@@ -171,6 +171,10 @@ public sealed class CourseSplineKnockbackVehicle : MonoBehaviour
 
     [Header("デバッグ")]
 
+    [Tooltip("接触時の内容をConsoleへ出力する")]
+    [SerializeField]
+    private bool _showDebugLog;
+
     [Tooltip("接触時のノックバック方向を表示する")]
     [SerializeField]
     private bool _showDebugLines = true;
@@ -247,14 +251,14 @@ public sealed class CourseSplineKnockbackVehicle : MonoBehaviour
         if (_vehicleCollider == null)
         {
             Debug.LogWarning(
-                $"{nameof(CourseSplineKnockbackVehicle)}: " +
+                $"{nameof(SplineKnockbackVehicle)}: " +
                 "車両のColliderが設定されていません。",
                 this);
         }
         else if (!_vehicleCollider.isTrigger)
         {
             Debug.LogWarning(
-                $"{nameof(CourseSplineKnockbackVehicle)}: " +
+                $"{nameof(SplineKnockbackVehicle)}: " +
                 $"{_vehicleCollider.name}のIs TriggerがOFFです。",
                 _vehicleCollider);
         }
@@ -265,7 +269,7 @@ public sealed class CourseSplineKnockbackVehicle : MonoBehaviour
         if (_racerLayer < 0)
         {
             Debug.LogWarning(
-                $"{nameof(CourseSplineKnockbackVehicle)}: " +
+                $"{nameof(SplineKnockbackVehicle)}: " +
                 $"{RacerLayerName}レイヤーが見つかりません。",
                 this);
         }
@@ -276,7 +280,7 @@ public sealed class CourseSplineKnockbackVehicle : MonoBehaviour
         if (!ValidatePath())
         {
             Debug.LogError(
-                $"{nameof(CourseSplineKnockbackVehicle)}: " +
+                $"{nameof(SplineKnockbackVehicle)}: " +
                 "有効なVehiclePathが設定されていません。",
                 this);
 
@@ -880,18 +884,21 @@ public sealed class CourseSplineKnockbackVehicle : MonoBehaviour
                 _pushDuration);
         }
 
-        Debug.Log(
-            $"{nameof(CourseSplineKnockbackVehicle)}: " +
-            $"{racerTransform.name}に接触。 " +
-            $"車両方向 {vehicleForward}、" +
-            $"前後押し出し " +
-            $"{(applyForward ? _forwardPushDistance : 0f):F1}m、" +
-            $"断面押し出し " +
-            $"{(applyPlanar ? _planarPushDistance : 0f):F1}m、" +
-            $"スタン {_stunDuration:F2}秒、" +
-            $"減速 ×{_maxSpeedMultiplier:F2} " +
-            $"{_slowDuration:F1}秒",
-            this);
+        if (_showDebugLog)
+        {
+            Debug.Log(
+                $"{nameof(SplineKnockbackVehicle)}: " +
+                $"{racerTransform.name}に接触。 " +
+                $"車両方向 {vehicleForward}、" +
+                $"前後押し出し " +
+                $"{(applyForward ? _forwardPushDistance : 0f):F1}m、" +
+                $"断面押し出し " +
+                $"{(applyPlanar ? _planarPushDistance : 0f):F1}m、" +
+                $"スタン {_stunDuration:F2}秒、" +
+                $"減速 ×{_maxSpeedMultiplier:F2} " +
+                $"{_slowDuration:F1}秒",
+                this);
+        }
 
         DrawHitResult(
             racerPosition,

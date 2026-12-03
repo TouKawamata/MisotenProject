@@ -13780,7 +13780,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6514f8b5bfe137f40ad2610b2a47490d, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CourseSplineKnockbackVehicle
+  m_EditorClassIdentifier: Assembly-CSharp::SplineKnockbackVehicle
   _vehiclePath: {fileID: 73966316}
   _startNormalizedPosition: 0
   _endBehaviour: 2
@@ -14129,7 +14129,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6514f8b5bfe137f40ad2610b2a47490d, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CourseSplineKnockbackVehicle
+  m_EditorClassIdentifier: Assembly-CSharp::SplineKnockbackVehicle
   _vehiclePath: {fileID: 398060945}
   _startNormalizedPosition: 0
   _endBehaviour: 2
