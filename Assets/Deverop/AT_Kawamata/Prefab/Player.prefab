@@ -835,6 +835,7 @@ MonoBehaviour:
   _cameraEffect: {fileID: 4573234749840560132}
   _speedLines: {fileID: 0}
   _radialBlur: {fileID: 0}
+  _ringPostProcess: {fileID: 0}
 --- !u!1001 &551307035262571101
 PrefabInstance:
   m_ObjectHideFlags: 0
