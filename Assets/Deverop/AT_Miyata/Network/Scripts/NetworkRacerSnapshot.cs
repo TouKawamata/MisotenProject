@@ -10,6 +10,9 @@ public struct NetworkRacerSnapshot
 
     public Quaternion Rotation;
 
+    // ワールド座標の速度（m/s）。今の位置の予測に使う。
+    public Vector3 Velocity;
+
     public bool IsBoosting;
 
     public bool IsShielding;

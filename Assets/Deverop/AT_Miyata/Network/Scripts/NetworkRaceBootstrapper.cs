@@ -1,3 +1,5 @@
+using System;
+using System.Reflection;
 using UnityEngine;
 
 // オンライン対戦用のゲームシーンで、レースの参加者を差し替え、自分のPlayerの状態とゴールをサーバーへ送る。
@@ -9,6 +11,10 @@ using UnityEngine;
 //   ・ゴールしたら、ゴールした瞬間のサーバーの時刻を送り、サーバーが順位を確定するまでRaceManagerにゴールの通知（演出・記録）を待たせる。
 //   ・確定したら、相手のゴールのタイムを自分のPCの時間に直してRaceManagerへ渡す（順位はタイム順に並ぶので、確定した順位と同じになる）。
 //   ・順位の表示（RankImageView）は、ゴールの手前（Hide Rank Distance）から確定するまで隠す（表示が入れ替わって見えないように）。
+// プレイヤー同士のやりとり（段階2）：効果は、いつも当てられた側のPCが自分のPlayerにかける。
+//   ・ブーストの体当たり：相手のPCで決まった当たりが届いたら、自分のPlayerのReceiveBoostHitを呼ぶ（シールド・無敵などは今のコードが判断する）。
+//   ・妨害弾：NetworkRemoteJammerに任せる。
+//   ・シールドで防いだ：相手のPCで、相手（自分の姿）のシールドが砕ける演出を出すよう知らせる。
 [DefaultExecutionOrder(-6000)]
 public class NetworkRaceBootstrapper : MonoBehaviour
 {
@@ -34,6 +40,13 @@ public class NetworkRaceBootstrapper : MonoBehaviour
     [Tooltip("ゴールしてから、サーバーの確定をこの秒数待っても来なければ、自分の画面の順位で進める（サーバーが落ちたときなど）")]
     [SerializeField] private float _confirmTimeout = 2f;
 
+    [Header("やりとり（段階2）")]
+    [Tooltip("相手の撃った妨害弾を自分のPCに作るときの設定。未設定なら、PlayerのJammer Launcherと同じものを使う")]
+    [SerializeField] private JammerProfile _jammerProfile;
+
+    [Tooltip("ブーストの体当たりの結果の予測に使う設定。未設定なら、Playerと同じものを使う")]
+    [SerializeField] private BoostHitProfile _boostHitProfile;
+
     [SerializeField] private bool _showDebugLogs = true;
 
     private NetworkSession _session;
@@ -41,6 +54,7 @@ public class NetworkRaceBootstrapper : MonoBehaviour
     private int _remoteSlot;
     private float _sendTimer;
     private bool _isSubscribed;
+    private NetworkRemoteJammer _remoteJammer;
     private RankImageView[] _rankViews = new RankImageView[0];
 
     private bool _isFinishSent;
@@ -90,6 +104,18 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         }
 
         _raceManager.OverrideParticipants(_localSlot, new[] { _remoteRacer.gameObject });
+
+        if (_boostHitProfile == null)
+        {
+            _boostHitProfile = ReadPrivateField<BoostHitProfile>(_playerManager, typeof(RacerManagerBase), "_boostHitProfile");
+        }
+
+        if (_boostHitProfile == null)
+        {
+            Debug.LogWarning("NetworkRaceBootstrapper: Boost Hit Profile が見つからないため、相手にブーストを当てられません", this);
+        }
+
+        _remoteRacer.SetBoostHitProfile(_boostHitProfile);
         Log($"オンライン：自分は{NetworkSession.GetPlayerName(_localSlot)}（グリッド{_localSlot}）、相手は{NetworkSession.GetPlayerName(_remoteSlot)}");
     }
 
@@ -103,7 +129,17 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         _raceManager.RacerFinished += OnRacerFinished;
         _raceManager.SetPlayerFinishGate(CanAnnouncePlayerFinish);
         _session.ResultsChanged += OnResultsChanged;
+        _session.BoostHitReceived += OnBoostHitReceived;
+        _session.RacerEventReceived += OnRacerEventReceived;
+        _playerManager.ShieldBlocked += OnPlayerShieldBlocked;
         _isSubscribed = true;
+
+        if (_jammerProfile == null && _playerManager.JammerLauncher != null)
+        {
+            _jammerProfile = ReadPrivateField<JammerProfile>(_playerManager.JammerLauncher, typeof(JammerLauncher), "_profile");
+        }
+
+        _remoteJammer = new NetworkRemoteJammer(_session, _raceManager, _playerManager, _remoteRacer, _jammerProfile, Log);
 
         _rankViews = FindObjectsByType<RankImageView>(FindObjectsInactive.Include, FindObjectsSortMode.None);
     }
@@ -121,11 +157,21 @@ public class NetworkRaceBootstrapper : MonoBehaviour
             _raceManager.SetPlayerFinishGate(null);
         }
 
+        if (_playerManager != null)
+        {
+            _playerManager.ShieldBlocked -= OnPlayerShieldBlocked;
+        }
+
         // NetworkSessionはシーンをまたいで残るので、必ず外す。
         if (_session != null)
         {
             _session.ResultsChanged -= OnResultsChanged;
+            _session.BoostHitReceived -= OnBoostHitReceived;
+            _session.RacerEventReceived -= OnRacerEventReceived;
         }
+
+        _remoteJammer?.Dispose();
+        _remoteJammer = null;
     }
 
     private void LateUpdate()
@@ -137,6 +183,7 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
         SendStateIfNeeded();
         UpdateRankVisibility();
+        _remoteJammer?.Tick();
     }
 
     // カウントダウン中・ゴール後も送る（相手の画面で、グリッドに並んだ姿・止まるまでの姿も見えるように）。
@@ -151,7 +198,7 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
         _sendTimer = interval > 0f ? _sendTimer % interval : 0f;
         Transform player = _playerManager.Transform;
-        _session.SendLocalState(player.position, player.rotation, _playerManager.IsBoosting, _playerManager.IsShielding, _playerManager.IsStunned);
+        _session.SendLocalState(player.position, player.rotation, _playerManager.Velocity, _playerManager.IsBoosting, _playerManager.IsShielding, _playerManager.IsStunned);
     }
 
     // ゴールの手前から、自分のゴールが通知される（順位が確定する）まで隠す。
@@ -256,6 +303,60 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
         _appliedRemoteFinishServerTime = remoteFinishServerTime;
         _raceManager.ConfirmRacerFinish(_remoteRacer.gameObject, localTime);
+    }
+
+    // 相手のPCで、相手のブーストが自分に当たったと決まった。効果は自分のPlayerが今のコードのまま判断してかける。
+    private void OnBoostHitReceived(int slot, NetworkBoostHit hit)
+    {
+        if (slot != _remoteSlot)
+        {
+            return;
+        }
+
+        IBoostHitReceiver receiver = _playerManager;
+        EBoostHitResult result = receiver.ReceiveBoostHit(new BoostHitInfo(hit.PushDirection, hit.Closeness, hit.HitShell, hit.AttackerForwardSpeed));
+        if (result != hit.PredictedResult)
+        {
+            Log($"相手のブーストを受けた：{result}（相手のPCの予測は {hit.PredictedResult}。届くまでの間に状態が変わったため、相手の画面とずれています）");
+        }
+        else
+        {
+            Log($"相手のブーストを受けた：{result}");
+        }
+    }
+
+    private void OnRacerEventReceived(int slot, ENetworkRacerEvent racerEvent)
+    {
+        if (slot != _remoteSlot)
+        {
+            return;
+        }
+
+        if (racerEvent == ENetworkRacerEvent.ShieldBlocked)
+        {
+            _remoteRacer.PlayShieldBlocked();
+        }
+    }
+
+    private void OnPlayerShieldBlocked()
+    {
+        if (NetworkSession.Current == _session)
+        {
+            _session.SendRacerEvent(ENetworkRacerEvent.ShieldBlocked);
+        }
+    }
+
+    // 他の人のスクリプトを変えずに、Playerと同じ設定のアセットを読むため（Inspectorで設定していないときだけ）。
+    private static T ReadPrivateField<T>(object target, Type declaringType, string fieldName) where T : class
+    {
+        FieldInfo field = declaringType.GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        if (field == null)
+        {
+            Debug.LogWarning($"NetworkRaceBootstrapper: {declaringType.Name}.{fieldName} が見つかりません（名前が変わったかもしれません）。Inspectorで設定してください");
+            return null;
+        }
+
+        return field.GetValue(target) as T;
     }
 
     private void OnRacerFinished(IReadOnlyRacerData data)

@@ -12,6 +12,7 @@ using UnityEngine.SceneManagement;
 // ・サーバーは、プレイヤーの番号（Slot。0か1）の割り当て、ゲームシーンの読み込みの指示、スタートの時刻の決定、ゴールの記録の確定を受け持つ。
 // NetworkObjectは使わず、名前付きメッセージ（CustomMessagingManager）だけでやりとりする。
 // ゲームシーンは各Clientが自分で読み込む（NetworkManagerのシーン管理は使わない）。サーバーはロビーのシーンのまま待つ。
+// 段階2：プレイヤー同士のやりとり（体当たり・妨害弾・リング・一度きりの演出）は、送った人以外へ中身をそのまま中継する（サーバーは中身を見ない）。
 public class NetworkSession : MonoBehaviour
 {
     public const int MaxPlayers = 2;
@@ -29,6 +30,15 @@ public class NetworkSession : MonoBehaviour
     private const string FinishMessage = "MR.Finish";
     private const string ResultMessage = "MR.Result";
     private const string LeftMessage = "MR.Left";
+
+    // 段階2：プレイヤー同士のやりとり（C→S→もう1人のC）。
+    private const string BoostHitMessage = "MR.BoostHit";
+    private const string JammerFireMessage = "MR.JammerFire";
+    private const string JammerResultMessage = "MR.JammerResult";
+    private const string RingSwapMessage = "MR.RingSwap";
+    private const string EventMessage = "MR.Event";
+
+    private static readonly string[] RelayMessages = { BoostHitMessage, JammerFireMessage, JammerResultMessage, RingSwapMessage, EventMessage };
 
     // 補間用に1人分で持っておく状態の数（30回/秒で約2秒分）。
     private const int MaxSnapshotsPerSlot = 64;
@@ -102,6 +112,18 @@ public class NetworkSession : MonoBehaviour
     // 相手が切断したとき（引数はSlot）。
     public event Action<int> PlayerLeft;
 
+    // 以下は段階2のやりとりを受け取ったとき（Client側）。最初の引数は送った人のSlot。
+    public event Action<int, NetworkBoostHit> BoostHitReceived;
+
+    public event Action<int, NetworkJammerFire> JammerFireReceived;
+
+    public event Action<int, NetworkJammerResult> JammerResultReceived;
+
+    // 引数はリングの位置（妨害弾が狙う位置）。
+    public event Action<int, Vector3> RingSwapReceived;
+
+    public event Action<int, ENetworkRacerEvent> RacerEventReceived;
+
     // サーバーとして起動する。gameSceneNameは、2人そろったときに各Clientへ読み込ませるシーン。
     public static NetworkSession StartServer(ushort port, string gameSceneName)
     {
@@ -163,7 +185,7 @@ public class NetworkSession : MonoBehaviour
     }
 
     // 自分のPlayerの状態を送る（毎フレーム呼んでよい。届かなくても次で上書きされる）。
-    public void SendLocalState(Vector3 position, Quaternion rotation, bool isBoosting, bool isShielding, bool isStunned)
+    public void SendLocalState(Vector3 position, Quaternion rotation, Vector3 velocity, bool isBoosting, bool isShielding, bool isStunned)
     {
         if (LocalSlot < 0)
         {
@@ -190,7 +212,7 @@ public class NetworkSession : MonoBehaviour
         int slot = LocalSlot;
         SendToServer(StateMessage, NetworkDelivery.UnreliableSequenced, (ref FastBufferWriter writer) =>
         {
-            WriteState(ref writer, slot, time, position, rotation, flags);
+            WriteState(ref writer, slot, time, position, rotation, velocity, flags);
         });
     }
 
@@ -202,6 +224,53 @@ public class NetworkSession : MonoBehaviour
             writer.WriteValueSafe(finishServerTime);
             writer.WriteValueSafe(finishTime);
         });
+    }
+
+    // ブーストを相手に当てた（自分のPCで判定した）。相手のPCが自分のPlayerに効果をかける。
+    public void SendBoostHit(NetworkBoostHit hit)
+    {
+        SendToServer(BoostHitMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+        {
+            writer.WriteValueSafe(hit.PushDirection);
+            writer.WriteValueSafe(hit.Closeness);
+            writer.WriteValueSafe(hit.HitShell);
+            writer.WriteValueSafe(hit.AttackerForwardSpeed);
+            writer.WriteValueSafe((byte)hit.PredictedResult);
+        });
+    }
+
+    // 妨害弾を撃った。相手のPCが同じ弾を作る。
+    public void SendJammerFire(NetworkJammerFire fire)
+    {
+        SendToServer(JammerFireMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+        {
+            writer.WriteValueSafe(fire.TypeIndex);
+            writer.WriteValueSafe(fire.Position);
+            writer.WriteValueSafe(fire.Direction);
+            writer.WriteValueSafe(fire.TargetsRing);
+            writer.WriteValueSafe(fire.RingPosition);
+        });
+    }
+
+    // 相手の撃った妨害弾が、自分のPCで自分のPlayerに当たった結果。
+    public void SendJammerResult(NetworkJammerResult result)
+    {
+        SendToServer(JammerResultMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+        {
+            writer.WriteValueSafe(result.TypeIndex);
+            writer.WriteValueSafe((byte)result.Result);
+        });
+    }
+
+    // 自分の撃った妨害弾で、加速リングが減速リングに変わった。ringPositionはリングの位置（妨害弾が狙う位置）。
+    public void SendRingSwap(Vector3 ringPosition)
+    {
+        SendToServer(RingSwapMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) => writer.WriteValueSafe(ringPosition));
+    }
+
+    public void SendRacerEvent(ENetworkRacerEvent racerEvent)
+    {
+        SendToServer(EventMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) => writer.WriteValueSafe((byte)racerEvent));
     }
 
     // 相手の状態（古い順）。まだ届いていなければ空。
@@ -318,6 +387,11 @@ public class NetworkSession : MonoBehaviour
         messaging.RegisterNamedMessageHandler(ReadyMessage, OnServerReady);
         messaging.RegisterNamedMessageHandler(StateMessage, OnServerState);
         messaging.RegisterNamedMessageHandler(FinishMessage, OnServerFinish);
+        foreach (string messageName in RelayMessages)
+        {
+            string name = messageName;
+            messaging.RegisterNamedMessageHandler(name, (senderClientId, reader) => OnServerRelay(name, senderClientId, reader));
+        }
     }
 
     // レースの途中・満員のときは参加させない。プレイヤーのオブジェクトは作らない。
@@ -440,7 +514,7 @@ public class NetworkSession : MonoBehaviour
             return;
         }
 
-        ReadState(ref reader, out _, out double time, out Vector3 position, out Quaternion rotation, out byte flags);
+        ReadState(ref reader, out _, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags);
         foreach (KeyValuePair<ulong, int> pair in _slotByClientId)
         {
             if (pair.Key == senderClientId)
@@ -450,7 +524,37 @@ public class NetworkSession : MonoBehaviour
 
             SendToClient(pair.Key, StateMessage, NetworkDelivery.UnreliableSequenced, (ref FastBufferWriter writer) =>
             {
-                WriteState(ref writer, slot, time, position, rotation, flags);
+                WriteState(ref writer, slot, time, position, rotation, velocity, flags);
+            });
+        }
+    }
+
+    // 段階2のやりとり：中身は見ずに、送り主のSlotを先頭に付けてもう1人へ中継する。レース中でなければ捨てる。
+    private void OnServerRelay(string messageName, ulong senderClientId, FastBufferReader reader)
+    {
+        if (_serverPhase != EServerPhase.Racing || !_slotByClientId.TryGetValue(senderClientId, out int slot))
+        {
+            return;
+        }
+
+        int size = reader.Length - reader.Position;
+        byte[] payload = new byte[Mathf.Max(0, size)];
+        if (size > 0)
+        {
+            reader.ReadBytesSafe(ref payload, size);
+        }
+
+        foreach (KeyValuePair<ulong, int> pair in _slotByClientId)
+        {
+            if (pair.Key == senderClientId)
+            {
+                continue;
+            }
+
+            SendToClient(pair.Key, messageName, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+            {
+                writer.WriteValueSafe(slot);
+                writer.WriteBytesSafe(payload, payload.Length);
             });
         }
     }
@@ -574,6 +678,11 @@ public class NetworkSession : MonoBehaviour
         messaging.RegisterNamedMessageHandler(StateMessage, OnClientState);
         messaging.RegisterNamedMessageHandler(ResultMessage, OnClientResult);
         messaging.RegisterNamedMessageHandler(LeftMessage, OnClientLeft);
+        messaging.RegisterNamedMessageHandler(BoostHitMessage, OnClientBoostHit);
+        messaging.RegisterNamedMessageHandler(JammerFireMessage, OnClientJammerFire);
+        messaging.RegisterNamedMessageHandler(JammerResultMessage, OnClientJammerResult);
+        messaging.RegisterNamedMessageHandler(RingSwapMessage, OnClientRingSwap);
+        messaging.RegisterNamedMessageHandler(EventMessage, OnClientRacerEvent);
     }
 
     private void OnClientConnected(ulong clientId)
@@ -642,7 +751,7 @@ public class NetworkSession : MonoBehaviour
 
     private void OnClientState(ulong senderClientId, FastBufferReader reader)
     {
-        ReadState(ref reader, out int slot, out double time, out Vector3 position, out Quaternion rotation, out byte flags);
+        ReadState(ref reader, out int slot, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags);
         if (slot < 0 || slot >= MaxPlayers || slot == LocalSlot)
         {
             return;
@@ -666,6 +775,7 @@ public class NetworkSession : MonoBehaviour
             ServerTime = time,
             Position = position,
             Rotation = rotation,
+            Velocity = velocity,
             IsBoosting = (flags & FlagBoosting) != 0,
             IsShielding = (flags & FlagShielding) != 0,
             IsStunned = (flags & FlagStunned) != 0,
@@ -704,6 +814,66 @@ public class NetworkSession : MonoBehaviour
         PlayerLeft?.Invoke(slot);
     }
 
+    // 以下は段階2のやりとり。先頭はサーバーが付けた送り主のSlot。
+
+    private void OnClientBoostHit(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int slot);
+        reader.ReadValueSafe(out Vector3 pushDirection);
+        reader.ReadValueSafe(out float closeness);
+        reader.ReadValueSafe(out bool hitShell);
+        reader.ReadValueSafe(out float attackerForwardSpeed);
+        reader.ReadValueSafe(out byte predicted);
+        BoostHitReceived?.Invoke(slot, new NetworkBoostHit
+        {
+            PushDirection = pushDirection,
+            Closeness = closeness,
+            HitShell = hitShell,
+            AttackerForwardSpeed = attackerForwardSpeed,
+            PredictedResult = (EBoostHitResult)predicted,
+        });
+    }
+
+    private void OnClientJammerFire(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int slot);
+        reader.ReadValueSafe(out int typeIndex);
+        reader.ReadValueSafe(out Vector3 position);
+        reader.ReadValueSafe(out Vector3 direction);
+        reader.ReadValueSafe(out bool targetsRing);
+        reader.ReadValueSafe(out Vector3 ringPosition);
+        JammerFireReceived?.Invoke(slot, new NetworkJammerFire
+        {
+            TypeIndex = typeIndex,
+            Position = position,
+            Direction = direction,
+            TargetsRing = targetsRing,
+            RingPosition = ringPosition,
+        });
+    }
+
+    private void OnClientJammerResult(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int slot);
+        reader.ReadValueSafe(out int typeIndex);
+        reader.ReadValueSafe(out byte result);
+        JammerResultReceived?.Invoke(slot, new NetworkJammerResult { TypeIndex = typeIndex, Result = (EJammerHitResult)result });
+    }
+
+    private void OnClientRingSwap(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int slot);
+        reader.ReadValueSafe(out Vector3 ringPosition);
+        RingSwapReceived?.Invoke(slot, ringPosition);
+    }
+
+    private void OnClientRacerEvent(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int slot);
+        reader.ReadValueSafe(out byte racerEvent);
+        RacerEventReceived?.Invoke(slot, (ENetworkRacerEvent)racerEvent);
+    }
+
     private int CountConnectedSlots()
     {
         int count = 0;
@@ -722,21 +892,23 @@ public class NetworkSession : MonoBehaviour
 
     private delegate void WriteAction(ref FastBufferWriter writer);
 
-    private static void WriteState(ref FastBufferWriter writer, int slot, double time, Vector3 position, Quaternion rotation, byte flags)
+    private static void WriteState(ref FastBufferWriter writer, int slot, double time, Vector3 position, Quaternion rotation, Vector3 velocity, byte flags)
     {
         writer.WriteValueSafe(slot);
         writer.WriteValueSafe(time);
         writer.WriteValueSafe(position);
         writer.WriteValueSafe(rotation);
+        writer.WriteValueSafe(velocity);
         writer.WriteValueSafe(flags);
     }
 
-    private static void ReadState(ref FastBufferReader reader, out int slot, out double time, out Vector3 position, out Quaternion rotation, out byte flags)
+    private static void ReadState(ref FastBufferReader reader, out int slot, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags)
     {
         reader.ReadValueSafe(out slot);
         reader.ReadValueSafe(out time);
         reader.ReadValueSafe(out position);
         reader.ReadValueSafe(out rotation);
+        reader.ReadValueSafe(out velocity);
         reader.ReadValueSafe(out flags);
     }
 
