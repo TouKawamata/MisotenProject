@@ -10,6 +10,7 @@ using UnityEngine;
 //   server        サーバーのIPアドレス。auto（または空）なら、同じネットワークのサーバーを自動で探す（NetworkDiscovery）
 //   port          ゲームの通信のポート
 //   discoveryPort 自動で探すときの問い合わせのポート
+//   opponentWait  サーバー：相手を待つ秒数（来なければ、来た人だけで始める。空いた枠はCPU）
 // エディタでは設定ファイルを読まない（Inspector・Multiplayer Play Mode のタグで決める）。
 public static class NetworkLaunchSettings
 {
@@ -30,7 +31,10 @@ public static class NetworkLaunchSettings
         "port = 7777\n" +
         "\n" +
         "# discoveryPort：サーバーを自動で探すときのポート（サーバーとプレイヤーでそろえる）\n" +
-        "discoveryPort = 7778\n";
+        "discoveryPort = 7778\n" +
+        "\n" +
+        "# opponentWait：サーバーが相手を待つ秒数。この秒数たっても来なければ、来た人だけで始める（空いた枠はCPU）\n" +
+        "opponentWait = 15\n";
 
     private static Dictionary<string, string> _fileValues;
 
@@ -65,6 +69,18 @@ public static class NetworkLaunchSettings
     public static ushort GetPort(ushort fallback)
     {
         return ReadPort("-port", "port", fallback);
+    }
+
+    // 相手を待つ秒数（-opponentWait、設定ファイルの opponentWait、fallback の順）。
+    public static float GetOpponentWait(float fallback)
+    {
+        string value = NetworkCommandLine.GetArgumentValue("-opponentWait");
+        if (string.IsNullOrEmpty(value))
+        {
+            value = GetFileValue("opponentWait");
+        }
+
+        return float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float seconds) && seconds >= 0f ? seconds : fallback;
     }
 
     public static ushort GetDiscoveryPort()
@@ -129,7 +145,7 @@ public static class NetworkLaunchSettings
                 values[key] = value;
             }
 
-            Debug.Log($"NetworkLaunchSettings: 設定ファイルを読みました（{path}）：role={Show(values, "role")}、server={Show(values, "server")}、port={Show(values, "port")}、discoveryPort={Show(values, "discoveryport")}");
+            Debug.Log($"NetworkLaunchSettings: 設定ファイルを読みました（{path}）：role={Show(values, "role")}、server={Show(values, "server")}、port={Show(values, "port")}、discoveryPort={Show(values, "discoveryport")}、opponentWait={Show(values, "opponentwait")}");
         }
         catch (Exception exception)
         {

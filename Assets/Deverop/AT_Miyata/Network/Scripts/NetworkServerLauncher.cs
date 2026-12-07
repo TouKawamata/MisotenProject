@@ -18,18 +18,19 @@ public static class NetworkServerLauncher
             return;
         }
 
-        Launch(NetworkLaunchSettings.GetPort(NetworkSession.DefaultPort), ServerFrameRate, LobbySceneName, GameSceneName);
+        Launch(NetworkLaunchSettings.GetPort(NetworkSession.DefaultPort), ServerFrameRate, LobbySceneName, GameSceneName, NetworkLaunchSettings.GetOpponentWait(NetworkSession.DefaultOpponentWaitSeconds));
     }
 
     // サーバーを始め、待ち場所のシーン（lobbySceneName。空ならこのシーンのまま）へ移る。始められなければfalse。
-    public static bool Launch(ushort port, int frameRate, string lobbySceneName, string gameSceneName)
+    // opponentWaitSecondsは、相手を待つ秒数。
+    public static bool Launch(ushort port, int frameRate, string lobbySceneName, string gameSceneName, float opponentWaitSeconds)
     {
-        if (NetworkSession.StartServer(port, frameRate, gameSceneName) == null)
+        if (NetworkSession.StartServer(port, frameRate, gameSceneName, opponentWaitSeconds) == null)
         {
             return false;
         }
 
-        Debug.Log($"NetworkServerLauncher: サーバーとして起動しました（ポート {port}）");
+        Debug.Log($"NetworkServerLauncher: サーバーとして起動しました（ポート {port}、相手を待つ秒数 {opponentWaitSeconds}）");
         if (string.IsNullOrEmpty(lobbySceneName))
         {
             return true;

@@ -153,6 +153,16 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
         return racer;
     }
 
+    // 別のレーサーの代役に付け替える（相手が来なかったとき、相手の枠を走るCPUの代役にする。NetworkRaceBootstrapperが呼ぶ）。
+    // 今の位置から、新しい番号の状態が届くのを待つ。
+    public void ChangeRacerId(int racerId, string displayName)
+    {
+        _racerId = racerId;
+        name = displayName;
+        _hasReceived = false;
+        PlaceAt(transform.position, transform.rotation);
+    }
+
     // 体当たりの結果の予測に使う。自分のPlayerと同じアセット（NetworkRaceBootstrapperが渡す）。
     public void SetBoostHitProfile(BoostHitProfile profile)
     {

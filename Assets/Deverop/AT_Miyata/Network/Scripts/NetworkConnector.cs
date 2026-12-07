@@ -40,6 +40,9 @@ public class NetworkConnector : MonoBehaviour
     [Tooltip("サーバーがCPUを動かすゲームシーン（1人目が参加したら読み込む。Build ProfilesのScene Listに入っている必要がある）")]
     [SerializeField] private string _serverGameSceneName = "GameScene";
 
+    [Tooltip("最初のプレイヤーがゲームシーンに入ってから、相手を待つ秒数。来なければ来た人だけで始める（空いた枠はCPU）。ビルドでは設定ファイルの opponentWait があればそちらを使う")]
+    [SerializeField] private float _opponentWaitSeconds = NetworkSession.DefaultOpponentWaitSeconds;
+
     [Tooltip("サーバーのフレームレートの上限")]
     [SerializeField] private int _serverFrameRate = 60;
 
@@ -232,7 +235,7 @@ public class NetworkConnector : MonoBehaviour
 
     private void StartServer()
     {
-        NetworkServerLauncher.Launch(_port, _serverFrameRate, _serverSceneName, _serverGameSceneName);
+        NetworkServerLauncher.Launch(_port, _serverFrameRate, _serverSceneName, _serverGameSceneName, NetworkLaunchSettings.GetOpponentWait(_opponentWaitSeconds));
     }
 
     private void OnGUI()

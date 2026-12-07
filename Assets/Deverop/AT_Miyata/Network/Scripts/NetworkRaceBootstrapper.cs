@@ -14,6 +14,11 @@ using UnityEngine.SceneManagement;
 //   スタートの演出はNetworkRaceStartGate（同じオブジェクト）に差し替え、元の演出はその中から再生する。
 // ・サーバー：要らない物（Player・カメラ・UIなど）を止め、2人の代役＋本物のCPUで走る（RaceManagerはPlayerなし）。
 //   CPUの状態を全員へ送り、CPUのゴールをNetworkSessionに記録する。
+// ・相手が来なかったとき（サーバーが Opponent Wait 秒待って、来た人だけで始めた。2026-12-07）：来なかった人の枠は、人数の上限で外していたCPU
+//   （予備のCPU）が走る＝オフラインと同じ8人。サーバーはその形でゲームシーンを読み込み直す（ServerSceneParticipantMask）。
+//   プレイヤーのPCは、スタートの時刻と一緒に届く参加者（RaceParticipantMask）を見て、相手の代役を予備のCPUの代役に付け替える。
+//   予備のCPUの番号は、ふつうのCPUの続き（FirstCpu＋ふつうのCPUの数＋来なかった枠の順番）。予備のCPUが無いシーンでは、空いた枠の代役を止める。
+// ・サーバーが自分の入っていないレースをしている（遅れて来た）とき：その回はオフライン（何もしない）。
 // ・オンラインでないとき：何もしない（CPUとの通常のレースのまま）。
 // ゴールの順位：代役の画面上の位置は通信の分だけ遅れているので、自分の画面だけでは僅差の順位を決められない。
 //   ・ゴールしたら、ゴールした瞬間のサーバーの時刻を送り、サーバーが順位を確定するまでRaceManagerにゴールの通知（演出・記録）を待たせる。
@@ -65,6 +70,12 @@ public class NetworkRaceBootstrapper : MonoBehaviour
     private NetworkBombSync _bombSync;
     private RankImageView[] _rankViews = new RankImageView[0];
 
+    // プレイヤーのPC：相手の代役・予備のCPU・ふつうのCPUの数（相手が来なかったときに付け替えるため）。
+    private RemoteRacer _opponentProxy;
+    private readonly List<GameObject> _spareCpus = new List<GameObject>();
+    private int _regularCpuCount;
+    private bool _isParticipantsApplied;
+
     // シールドの受け口（外すため）。
     private readonly List<(RacerManagerBase Racer, Action Handler)> _shieldHandlers = new List<(RacerManagerBase, Action)>();
 
@@ -97,6 +108,12 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         if (!isClient && !isServer)
         {
             Log("オンラインではないため、通常のレースにします");
+            return;
+        }
+
+        if (isClient && session.IsExcludedFromRace)
+        {
+            Log("サーバーは自分の入っていないレースをしているため、この回はオフライン（通常のレース）にします");
             return;
         }
 
@@ -140,9 +157,11 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
         var others = new List<GameObject>();
         int remoteSlot = _localSlot == 0 ? 1 : 0;
-        others.Add(CreatePlayerProxy(remoteSlot).gameObject);
+        _opponentProxy = CreatePlayerProxy(remoteSlot);
+        others.Add(_opponentProxy.gameObject);
 
-        List<GameObject> cpus = CollectCpus();
+        List<GameObject> cpus = CollectCpus(_spareCpus);
+        _regularCpuCount = cpus.Count;
         for (int i = 0; i < cpus.Count; i++)
         {
             GameObject cpu = cpus[i];
@@ -168,23 +187,51 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         Log($"オンライン：自分は{NetworkSession.GetPlayerName(_localSlot)}（グリッド{_localSlot}）、相手は{NetworkSession.GetPlayerName(remoteSlot)}、CPUの代役 {cpus.Count}体");
     }
 
-    // サーバー：要らない物を止め、2人の代役＋本物のCPU。
+    // サーバー：要らない物を止め、2人の代役＋本物のCPU。来なかった人の枠（ServerSceneParticipantMaskに無いSlot）は予備のCPU。
     private void SetUpServer()
     {
         List<string> stopped = NetworkServerScene.Strip(gameObject.scene);
         Log($"サーバー：CPUのレースに要らない物を止めました（{stopped.Count}個）：{string.Join("、", stopped)}");
 
+        var spares = new List<GameObject>();
+        List<GameObject> cpus = CollectCpus(spares);
+        byte participantMask = _session.ServerSceneParticipantMask;
+
+        // グリッドの順：Slot 0・1（プレイヤーの代役か予備のCPU）、ふつうのCPU。番号：ふつうのCPUが2から、予備のCPUはその続き。
         var participants = new List<GameObject>();
+        var usedSpares = new List<GameObject>();
+        int playerProxyCount = 0;
         for (int slot = 0; slot < NetworkSession.MaxPlayers; slot++)
         {
-            participants.Add(CreatePlayerProxy(slot).gameObject);
+            if (NetworkSession.IsInMask(participantMask, slot))
+            {
+                participants.Add(CreatePlayerProxy(slot).gameObject);
+                playerProxyCount++;
+                continue;
+            }
+
+            if (usedSpares.Count < spares.Count)
+            {
+                GameObject spare = spares[usedSpares.Count];
+                usedSpares.Add(spare);
+                participants.Add(spare);
+                Log($"{NetworkSession.GetPlayerName(slot)} は来なかったため、その枠を {spare.name} が走ります");
+                continue;
+            }
+
+            // 予備のCPUが無い：代役は置くが止めておく（その枠は空く）。
+            RemoteRacer empty = CreatePlayerProxy(slot);
+            empty.gameObject.SetActive(false);
+            participants.Add(empty.gameObject);
+            Debug.LogWarning($"NetworkRaceBootstrapper: {NetworkSession.GetPlayerName(slot)} は来なかったが、代わりに走らせる予備のCPUがありません", this);
         }
 
-        List<GameObject> cpus = CollectCpus();
-        for (int i = 0; i < cpus.Count; i++)
+        var ownedCpus = new List<GameObject>(cpus);
+        ownedCpus.AddRange(usedSpares);
+        for (int i = 0; i < ownedCpus.Count; i++)
         {
             int racerId = NetworkRacerIds.FirstCpu + i;
-            RacerManagerBase cpu = cpus[i].GetComponent<RacerManagerBase>();
+            RacerManagerBase cpu = ownedCpus[i].GetComponent<RacerManagerBase>();
             if (cpu != null)
             {
                 _table.AddOwned(racerId, cpu);
@@ -194,24 +241,24 @@ public class NetworkRaceBootstrapper : MonoBehaviour
             }
             else
             {
-                Debug.LogWarning($"NetworkRaceBootstrapper: {cpus[i].name} に RacerManagerBase が無いため、状態を送れません", cpus[i]);
+                Debug.LogWarning($"NetworkRaceBootstrapper: {ownedCpus[i].name} に RacerManagerBase が無いため、状態を送れません", ownedCpus[i]);
             }
-
-            participants.Add(cpus[i]);
         }
 
-        // 数えなかったCPU（IRacerが無い・人数を超えた）は止める。
+        participants.AddRange(cpus);
+
+        // 使わないCPU（IRacerが無い・人数を超えた予備）は止める。
         foreach (GameObject cpu in _raceManager.CpuRacers)
         {
-            if (cpu != null && !cpus.Contains(cpu))
+            if (cpu != null && !ownedCpus.Contains(cpu))
             {
                 cpu.SetActive(false);
             }
         }
 
         _raceManager.OverrideParticipants(-1, participants.ToArray());
-        ReplaceIntro(cpus.Count);
-        Log($"サーバー：プレイヤーの代役 {NetworkSession.MaxPlayers}体、CPU {cpus.Count}体で走らせます");
+        ReplaceIntro(ownedCpus.Count);
+        Log($"サーバー：プレイヤーの代役 {playerProxyCount}体、CPU {ownedCpus.Count}体で走らせます");
     }
 
     private RemoteRacer CreatePlayerProxy(int slot)
@@ -228,8 +275,8 @@ public class NetworkRaceBootstrapper : MonoBehaviour
     }
 
     // 番号を付けるCPU：RaceManagerのCPUの並び順で、IRacerを持つもの（RaceManagerと同じ数え方。どの機械でも同じ並び）。
-    // 全員でMaxOnlineRacers人までにする。
-    private List<GameObject> CollectCpus()
+    // 全員でMaxOnlineRacers人までにする。超えた分はsparesに入れる（相手が来なかったとき、その枠を走る予備のCPU）。
+    private List<GameObject> CollectCpus(List<GameObject> spares)
     {
         int maxCpus = Mathf.Min(MaxOnlineRacers, NetworkRacerIds.Max) - NetworkSession.MaxPlayers;
         var cpus = new List<GameObject>();
@@ -242,7 +289,12 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
             if (cpus.Count >= maxCpus)
             {
-                Log($"{cpu.name} はオンラインでは走らせません（全員で{MaxOnlineRacers}人まで。CPUは{maxCpus}体）");
+                if (NetworkRacerIds.FirstCpu + cpus.Count + spares.Count < NetworkRacerIds.Max)
+                {
+                    spares.Add(cpu);
+                }
+
+                Log($"{cpu.name} は、2人そろったときは走らせません（全員で{MaxOnlineRacers}人まで。CPUは{maxCpus}体）。相手が来なかったときは、その枠を走ります");
                 continue;
             }
 
@@ -375,6 +427,7 @@ public class NetworkRaceBootstrapper : MonoBehaviour
             return;
         }
 
+        ApplyParticipantsIfNeeded();
         SendStateIfNeeded();
         ApplyOtherFinishes();
         if (!_isServer)
@@ -384,6 +437,36 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
         _remoteJammer?.Tick();
         _bombSync?.Tick();
+    }
+
+    // プレイヤーのPC：スタートの時刻と一緒に参加者が届いたら、相手が来なかったときは相手の代役を予備のCPUの代役に付け替える。
+    private void ApplyParticipantsIfNeeded()
+    {
+        if (_isServer || _isParticipantsApplied || !_session.HasRaceStartTime || _opponentProxy == null)
+        {
+            return;
+        }
+
+        _isParticipantsApplied = true;
+        int remoteSlot = _opponentProxy.RacerId;
+        if (NetworkSession.IsInMask(_session.RaceParticipantMask, remoteSlot))
+        {
+            return;
+        }
+
+        // 来なかった枠は相手の1つだけなので、予備のCPUの1体目（サーバーと同じ決め方）。
+        if (_spareCpus.Count == 0)
+        {
+            _opponentProxy.gameObject.SetActive(false);
+            Log($"{NetworkSession.GetPlayerName(remoteSlot)} は来ませんでした（代わりに走る予備のCPUが無いため、その枠は空きます）");
+            return;
+        }
+
+        int spareId = NetworkRacerIds.FirstCpu + _regularCpuCount;
+        _opponentProxy.ChangeRacerId(spareId, NetworkSession.GetRacerName(spareId));
+        _opponentProxy.SetBoostHitProfile(ReadCpuBoostHitProfile(_spareCpus[0]));
+        _table.RemapProxy(_opponentProxy, remoteSlot);
+        Log($"{NetworkSession.GetPlayerName(remoteSlot)} は来なかったため、その枠を {_spareCpus[0].name}（{NetworkSession.GetRacerName(spareId)}）が走ります");
     }
 
     // カウントダウン中・ゴール後も送る（ほかの画面で、グリッドに並んだ姿・止まるまでの姿も見えるように）。

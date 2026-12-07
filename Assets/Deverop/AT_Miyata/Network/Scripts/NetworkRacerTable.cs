@@ -32,6 +32,17 @@ public class NetworkRacerTable
         _idByTransform[proxy.transform] = proxy.RacerId;
     }
 
+    // 代役の番号が変わった（RemoteRacer.ChangeRacerIdの後に呼ぶ）。
+    public void RemapProxy(RemoteRacer proxy, int oldRacerId)
+    {
+        if (_proxies.TryGetValue(oldRacerId, out RemoteRacer current) && current == proxy)
+        {
+            _proxies.Remove(oldRacerId);
+        }
+
+        AddProxy(proxy);
+    }
+
     public bool TryGetOwned(int racerId, out RacerManagerBase racer)
     {
         return _owned.TryGetValue(racerId, out racer) && racer != null;

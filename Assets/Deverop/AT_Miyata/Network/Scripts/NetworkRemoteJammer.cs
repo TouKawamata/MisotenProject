@@ -72,8 +72,9 @@ public class NetworkRemoteJammer : IDisposable
 
         foreach (KeyValuePair<int, RemoteRacer> pair in _table.Proxies)
         {
-            int shooterId = pair.Key;
-            Action<JammerTypeProfile, EJammerHitResult> handler = (type, result) => OnProxyJammerLanded(shooterId, type, result);
+            // 番号は付け替わることがある（相手が来なかったとき）ので、呼ばれたときの番号を使う。
+            RemoteRacer proxy = pair.Value;
+            Action<JammerTypeProfile, EJammerHitResult> handler = (type, result) => OnProxyJammerLanded(proxy.RacerId, type, result);
             pair.Value.JammerLandedReported += handler;
             _proxyHandlers.Add((pair.Value, handler));
         }

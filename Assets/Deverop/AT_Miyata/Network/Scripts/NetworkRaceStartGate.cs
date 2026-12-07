@@ -1,6 +1,7 @@
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // オンライン対戦で、2人のスタートをそろえるためのIRaceIntro。NetworkRaceRigプレハブの一部。
 // オンラインのときだけ、NetworkRaceBootstrapperがRaceManagerのIntroをこれに差し替え、元のスタートの演出を Inner Intro に入れる。
@@ -11,6 +12,9 @@ using UnityEngine;
 //   4. 演出が終わったら「演出の終わり」を送って、もう一度待つ。2人そろうとサーバーがカウントダウンの時刻を送ってくるので、
 //      その時刻にPlayAsyncを終える（RaceManagerがカウントダウンを始める）。
 // サーバーとの接続が切れたら、待つのをやめてそのまま進める（真っ黒のままにはしない）。
+// 相手を待つ時間はサーバーが決める（Opponent Wait 秒。来なければ来た人だけで始まり、相手の枠はCPU）。
+// 待っている間に、サーバーが自分の入っていないレースを始めた（準備完了が間に合わなかった）ときは、ゲームシーンを読み直して
+// その回はオフラインで走る（NetworkRaceBootstrapperが、読み直したときにオフラインにする）。
 // サーバー（段階3）：ゲームシーンの準備ができたことをNetworkSessionへ知らせ、スタートの時刻・カウントダウンの時刻まで待つ
 //   （演出は再生しない。演出の部品は止めてある。カウントダウンの長さはどの機械でも同じなので、CPUも同時にスタートする）。
 // オンラインでないとき（サーバーにつながっていない）は、元の演出をそのまま再生する。
@@ -116,11 +120,19 @@ public class NetworkRaceStartGate : MonoBehaviour, IRaceIntro
         session.SendReady();
         Log("準備ができたことを知らせました。相手を待ちます");
 
-        await UniTask.WaitUntil(() => !IsAlive(session) || session.HasRaceStartTime, cancellationToken: token);
+        await UniTask.WaitUntil(() => !IsAlive(session) || session.HasRaceStartTime || session.IsExcludedFromRace, cancellationToken: token);
         if (!IsAlive(session))
         {
             Log("サーバーとの接続が切れたため、待つのをやめます");
             return;
+        }
+
+        if (session.IsExcludedFromRace && !session.HasRaceStartTime)
+        {
+            Log("サーバーが自分の入っていないレースを始めたため、ゲームシーンを読み直して、この回はオフラインで走ります");
+            Time.timeScale = 1f;
+            SceneManager.LoadScene(gameObject.scene.name);
+            await UniTask.Never(token);
         }
 
         await UniTask.WaitUntil(() => !IsAlive(session) || session.ServerTime >= session.RaceStartServerTime, cancellationToken: token);

@@ -22,6 +22,9 @@ public class NetworkLobby : MonoBehaviour
     [Tooltip("サーバーのフレームレートの上限。描画しないと全速で回ってCPUを使い切るため、上限を決める")]
     [SerializeField] private int _serverFrameRate = 60;
 
+    [Tooltip("サーバー：最初のプレイヤーがゲームシーンに入ってから、相手を待つ秒数。来なければ来た人だけで始める（空いた枠はCPU）")]
+    [SerializeField] private float _opponentWaitSeconds = NetworkSession.DefaultOpponentWaitSeconds;
+
     [Header("表示")]
     [Tooltip("画面の高さ1080に対する、文字・ボタンの大きさの倍率")]
     [SerializeField] private float _guiScale = 1.5f;
@@ -57,7 +60,7 @@ public class NetworkLobby : MonoBehaviour
 
     private void StartServer()
     {
-        NetworkSession.StartServer(_port, _serverFrameRate, _gameSceneName);
+        NetworkSession.StartServer(_port, _serverFrameRate, _gameSceneName, NetworkLaunchSettings.GetOpponentWait(_opponentWaitSeconds));
     }
 
     private void OnGUI()
