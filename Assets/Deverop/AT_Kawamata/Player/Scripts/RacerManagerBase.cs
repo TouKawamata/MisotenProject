@@ -144,6 +144,19 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
     // ブーストのゲージ（0～1）。
     public float BoostGaugeNormalized => _boost.GaugeNormalized;
 
+    // ブーストゲージの自動回復をするか（チュートリアルなど）。止めても、妨害弾を当てたときの回復は効く。
+    public bool IsBoostAutoRecoveryEnabled
+    {
+        get => _boost.IsAutoRecoveryEnabled;
+        set => _boost.IsAutoRecoveryEnabled = value;
+    }
+
+    // ブーストゲージを指定した値にする（チュートリアルなど）。0～最大量に収める。
+    public void SetBoostGauge(float value)
+    {
+        _boost.SetGauge(value);
+    }
+
     // 今ブーストを発動できるか（ゲージ・待ち時間に加え、シールド中は発動できないことも含める）。
     public bool CanActivateBoost => _boost.CanActivate && !_shield.IsActive && !_effects.IsBoostLocked;
 

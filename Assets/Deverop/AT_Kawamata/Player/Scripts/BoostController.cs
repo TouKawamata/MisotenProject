@@ -42,6 +42,10 @@ public class BoostController : MonoBehaviour
 
     public float Gauge { get; private set; }
 
+    // ゲージの自動回復をするか（チュートリアルなどで外から止める）。止めても、妨害弾を当てたときの回復（AddGauge）は効く。
+    // Initializeでは戻さない（配置し直しても、止めたまま）。
+    public bool IsAutoRecoveryEnabled { get; set; } = true;
+
     public float MaxGauge => _profile != null ? _profile.MaxGauge : 0f;
 
     // ブースト時の最高速度（m/s）。UIの速度メーターの最大などに使う。
@@ -149,7 +153,7 @@ public class BoostController : MonoBehaviour
                 break;
 
             case EState.Ready:
-                if (canRecover)
+                if (canRecover && IsAutoRecoveryEnabled)
                 {
                     Gauge = Mathf.Min(_profile.MaxGauge, Gauge + _profile.RecoveryPerSecond * deltaTime);
                 }
@@ -165,6 +169,16 @@ public class BoostController : MonoBehaviour
         if (_profile != null)
         {
             Gauge = Mathf.Clamp(Gauge + Mathf.Max(0f, amount), 0f, _profile.MaxGauge);
+        }
+    }
+
+    // ゲージを指定した値にする（チュートリアルなど）。0～最大量に収める。状態・待ち時間は変えない。
+    // ブースト中に0にすると、次のTickで使い切った扱い（オーバーヒート）になる。
+    public void SetGauge(float value)
+    {
+        if (_profile != null)
+        {
+            Gauge = Mathf.Clamp(value, 0f, _profile.MaxGauge);
         }
     }
 
