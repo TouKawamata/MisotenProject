@@ -3,6 +3,7 @@ using UnityEngine.SceneManagement;
 
 // オンライン対戦のロビー画面（仮。NetworkLobbyのシーンに置く）。2つの使い方がある：
 // ・サーバーの待ち場所：NetworkConnectorがサーバーになった機械をこのシーンへ移す。接続の状態を出すだけ。
+//   1人目が参加すると、サーバーはCPUを動かすため Game Scene へ移る（NetworkSession）。
 // ・デバッグ用：このシーンを直接再生して、手でサーバーとして起動したり、IPアドレスを入れて参加したりする。
 //   参加した後は「ゲームシーンへ」で Game Scene を読み込む（ふだんはEntry → GameSceneの流れで移る。サーバーは読み込みを指示しない）。
 // 起動オプション：NetworkCommandLine を参照（-server / -connect <IP> / -port <番号>）。
@@ -56,7 +57,7 @@ public class NetworkLobby : MonoBehaviour
 
     private void StartServer()
     {
-        NetworkSession.StartServer(_port, _serverFrameRate);
+        NetworkSession.StartServer(_port, _serverFrameRate, _gameSceneName);
     }
 
     private void OnGUI()

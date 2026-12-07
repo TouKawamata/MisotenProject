@@ -58,6 +58,9 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
     // OverrideParticipantsで決めたPlayerのグリッド番号。-1なら、RaceSettingsの設定を使う。
     private int _playerGridIndexOverride = -1;
 
+    // OverrideParticipantsでPlayerのグリッド番号に負の数を渡したとき：Playerなしで動かす（オンライン対戦のサーバー用）。
+    private bool _isPlayerless;
+
     // SetPlayerFinishGateで決めた、Playerのゴールを通知してよいかの条件。nullなら、ゴールしたらすぐ通知する。
     private Func<bool> _playerFinishGate;
 
@@ -93,19 +96,26 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
 
     public void Initialize()
     {
-        if (_playerManager == null || _courseSpline == null || _settings == null)
+        if ((!_isPlayerless && _playerManager == null) || _courseSpline == null || _settings == null)
         {
             Debug.LogError("RaceManager: PlayerManager / CourseSpline / RaceSettings が未設定です", this);
             return;
         }
 
         // 全員のRacerDataのリストを先に渡す（同じリストなので、この後に加わる参加者も見える。妨害弾の標的探しに使う）。
-        _playerManager.SetRacers(_racerDataList);
-        _playerManager.Initialize();
+        if (!_isPlayerless)
+        {
+            _playerManager.SetRacers(_racerDataList);
+            _playerManager.Initialize();
+        }
 
         _entries.Clear();
         _racerDataList.Clear();
-        if (_playerGridIndexOverride >= 0)
+        if (_isPlayerless)
+        {
+            _playerGridIndex = -1;
+        }
+        else if (_playerGridIndexOverride >= 0)
         {
             _playerGridIndex = _playerGridIndexOverride;
         }
@@ -113,8 +123,15 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
         {
             _playerGridIndex = _settings.PlacePlayerLast ? CountJoinableCpus() : _settings.PlayerGridIndex;
         }
-        _playerEntry = new RacerEntry(_playerManager, new RacerData(PlayerRacerId, true, PlayerDisplayName, _playerManager.Transform), _playerGridIndex);
-        AddEntry(_playerEntry);
+        if (_isPlayerless)
+        {
+            _playerEntry = null;
+        }
+        else
+        {
+            _playerEntry = new RacerEntry(_playerManager, new RacerData(PlayerRacerId, true, PlayerDisplayName, _playerManager.Transform), _playerGridIndex);
+            AddEntry(_playerEntry);
+        }
         AddCpuEntries();
         SetupCourseRoutes();
 
@@ -129,6 +146,8 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
 
     // オンライン対戦用（AT_Miyata/Network の NetworkRaceBootstrapper から呼ぶ）。Initializeの前に、Playerのグリッド番号と、
     // CPUの欄（Player以外の参加者。オンラインでは相手のプレイヤー）を差し替える。呼ばなければ、RaceSettings・Inspectorの設定のまま。
+    // playerGridIndexに負の数を渡すと、Playerなしで動かす（サーバー用）：PlayerのInitializeを呼ばず、PlayerDataはnull、
+    // CPUの欄の参加者は0番のグリッドから順に並び、レースは全員がゴールしたら終わる。
     public void OverrideParticipants(int playerGridIndex, GameObject[] otherRacers)
     {
         if (_isInitialized)
@@ -137,7 +156,8 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
             return;
         }
 
-        _playerGridIndexOverride = playerGridIndex;
+        _isPlayerless = playerGridIndex < 0;
+        _playerGridIndexOverride = _isPlayerless ? -1 : playerGridIndex;
         _cpuRacers = otherRacers;
     }
 
@@ -543,7 +563,7 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
         // カウントダウン中のDebug HUD・UI用に、配置直後の進行度と順位を出しておく。
         _progressTracker.UpdateProgress(_entries);
         _progressTracker.UpdateRanking(_entries);
-        _lastPlayerRank = _playerEntry.Data.CurrentRank;
+        _lastPlayerRank = _playerEntry != null ? _playerEntry.Data.CurrentRank : 0;
     }
 
     // ゴール済みのRacerに、停止用の速度の倍率を渡す（実際の停止はRacer側が行う）。
@@ -618,6 +638,11 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
     // DummyRacerなどとの順位の入れ替わりを確認するためのログ。
     private void LogPlayerRankChange()
     {
+        if (_playerEntry == null)
+        {
+            return;
+        }
+
         int rank = _playerEntry.Data.CurrentRank;
         if (rank == _lastPlayerRank)
         {
@@ -646,8 +671,9 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
             }
         }
 
-        RacerData playerData = _playerEntry.Data;
-        bool isPlayerFinishDelayElapsed = playerData.IsFinished && ElapsedTime - playerData.FinishTime >= _settings.FinishDelayAfterPlayerGoal;
+        // Playerなし（サーバー）のときは、全員がゴールしたらだけ終える。
+        RacerData playerData = _playerEntry?.Data;
+        bool isPlayerFinishDelayElapsed = playerData != null && playerData.IsFinished && ElapsedTime - playerData.FinishTime >= _settings.FinishDelayAfterPlayerGoal;
 
         if (!isAllFinished && !isPlayerFinishDelayElapsed)
         {

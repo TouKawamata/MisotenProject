@@ -1,30 +1,40 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // オンライン対戦の部品をまとめた「NetworkRaceRig」プレハブの本体。ゲームシーン（MainScenes/GameScene など）に置くだけで動く。
 // ・シーンの物（RaceManager・Player・CPU・スタートの演出）は起動時に自分で探す（Inspectorで結ばない。GameSceneが変わっても移しやすいように）。
 // ・RaceManagerのInitialize（GameLifetimeScopeのAwake。実行順-5000）より前に参加者を決める必要があるので、実行順を-6000にしている。
-// ・オンラインのとき（Entryでサーバーにつながり、Slotを割り当てられている）：CPUを止めて、相手（RemoteRacer。ここで作る）だけを参加させ、
-//   自分のグリッド番号を自分のSlotにする（Slot0はグリッド0、Slot1はグリッド1。相手は空いている方に入るので、2台のPCで並びがそろう）。
+// ・レーサーは担当の機械を決める（段階3）：プレイヤーはそれぞれのPC、CPUはサーバー。担当しないレーサーは代役（RemoteRacer）にする。
+//   番号（NetworkRacerIds）：プレイヤーはSlot（0・1）、CPUはRaceManagerのCPUの並び順に2から。グリッドも番号の順（どの機械でも同じ並び）。
+// ・プレイヤーのPC（Entryでサーバーにつながり、Slotを割り当てられている）：
+//   自分のPlayer＋相手の代役＋CPUの代役（見た目はシーンのCPUを写す）で走る。シーンのCPUは止める。
 //   スタートの演出はNetworkRaceStartGate（同じオブジェクト）に差し替え、元の演出はその中から再生する。
+// ・サーバー：要らない物（Player・カメラ・UIなど）を止め、2人の代役＋本物のCPUで走る（RaceManagerはPlayerなし）。
+//   CPUの状態を全員へ送り、CPUのゴールをNetworkSessionに記録する。
 // ・オンラインでないとき：何もしない（CPUとの通常のレースのまま）。
-// ゴールの順位：相手の画面上の位置は通信の分だけ遅れているので、自分の画面だけでは僅差の順位を決められない。
+// ゴールの順位：代役の画面上の位置は通信の分だけ遅れているので、自分の画面だけでは僅差の順位を決められない。
 //   ・ゴールしたら、ゴールした瞬間のサーバーの時刻を送り、サーバーが順位を確定するまでRaceManagerにゴールの通知（演出・記録）を待たせる。
-//   ・確定したら、相手のゴールのタイムを自分のPCの時間に直してRaceManagerへ渡す（順位はタイム順に並ぶので、確定した順位と同じになる）。
+//   ・ほかのレーサーのゴールは、自分のPCの時間に直してRaceManagerへ渡す（順位はタイム順に並ぶので、確定した順位と同じになる）。
 //   ・順位の表示（RankImageView）は、ゴールの手前（Hide Rank Distance）から確定するまで隠す（表示が入れ替わって見えないように）。
-// プレイヤー同士のやりとり（段階2）：効果は、いつも当てられた側のPCが自分のPlayerにかける。
-//   ・ブーストの体当たり：相手のPCで決まった当たりが届いたら、自分のPlayerのReceiveBoostHitを呼ぶ（シールド・無敵などは今のコードが判断する）。
-//   ・妨害弾：NetworkRemoteJammerに任せる。
-//   ・シールドで防いだ：相手のPCで、相手（自分の姿）のシールドが砕ける演出を出すよう知らせる。
+// レーサー同士のやりとり：効果は、いつも当てられたレーサーの担当の機械がかける。
+//   ・ブーストの体当たり：ほかの機械で決まった当たりが届いたら、担当のレーサーのReceiveBoostHitを呼ぶ（シールド・無敵などは今のコードが判断する）。
+//   ・妨害弾：NetworkRemoteJammerに任せる。爆弾：NetworkBombSyncに任せる。
+//   ・シールドで防いだ：ほかの機械で、そのレーサーの代役のシールドが砕ける演出を出すよう知らせる。
 [DefaultExecutionOrder(-6000)]
 public class NetworkRaceBootstrapper : MonoBehaviour
 {
-    [Tooltip("相手の見た目に使うレーサーのPrefab（CPURacer.prefab）。計算の部品は起動時に外す")]
+    // オンラインで走る全員の最大数（2人＋CPU）。順位の数字の画像（UI_number1〜8）が8までなので、オフライン（Player＋CPU 7体）と同じ8人にする（2026-12-07）。
+    // 超えた分は、RaceManagerのCPUの並びの後ろから走らせない（どの機械でも同じCPUが外れる）。
+    private const int MaxOnlineRacers = 8;
+
+    [Tooltip("プレイヤーの代役の見た目に使うレーサーのPrefab（CPURacer.prefab）。計算の部品は起動時に外す。CPUの代役は、シーンのCPUの見た目を写す")]
     [SerializeField] private GameObject _remoteVisualPrefab;
 
     [Header("送信")]
-    [Tooltip("自分の状態を1秒に何回送るか")]
+    [Tooltip("担当のレーサーの状態を1秒に何回送るか")]
     [SerializeField] private float _sendRate = 30f;
 
     [Header("ゴールの順位")]
@@ -34,40 +44,57 @@ public class NetworkRaceBootstrapper : MonoBehaviour
     [Tooltip("ゴールしてから、サーバーの確定をこの秒数待っても来なければ、自分の画面の順位で進める（サーバーが落ちたときなど）")]
     [SerializeField] private float _confirmTimeout = 2f;
 
-    [Header("やりとり（段階2）")]
-    [Tooltip("相手の撃った妨害弾を自分のPCに作るときの設定。未設定なら、PlayerのJammer Launcherと同じものを使う")]
+    [Header("やりとり")]
+    [Tooltip("ほかの機械の撃った妨害弾をこの機械に作るときの設定。未設定なら、発射台と同じものを使う")]
     [SerializeField] private JammerProfile _jammerProfile;
 
-    [Tooltip("ブーストの体当たりの結果の予測に使う設定。未設定なら、Playerと同じものを使う")]
+    [Tooltip("ブーストの体当たりの結果の予測に使う設定（プレイヤーの代役）。未設定なら、Playerと同じものを使う")]
     [SerializeField] private BoostHitProfile _boostHitProfile;
 
     [SerializeField] private bool _showDebugLogs = true;
 
     private RaceManager _raceManager;
     private PlayerManager _playerManager;
-    private RemoteRacer _remoteRacer;
     private NetworkSession _session;
-    private int _localSlot;
-    private int _remoteSlot;
+    private NetworkRacerTable _table;
+    private bool _isServer;
+    private int _localSlot = -1;
     private float _sendTimer;
     private bool _isSubscribed;
     private NetworkRemoteJammer _remoteJammer;
+    private NetworkBombSync _bombSync;
     private RankImageView[] _rankViews = new RankImageView[0];
+
+    // シールドの受け口（外すため）。
+    private readonly List<(RacerManagerBase Racer, Action Handler)> _shieldHandlers = new List<(RacerManagerBase, Action)>();
+
+    // サーバー：状態を送るCPU（番号とレーサー）。送るときの入れ物は使い回す。
+    private readonly List<int> _cpuIds = new List<int>();
+    private readonly List<RacerManagerBase> _cpuRacers = new List<RacerManagerBase>();
+    private readonly List<NetworkRacerSnapshot> _cpuStates = new List<NetworkRacerSnapshot>();
 
     private bool _isFinishSent;
     private double _localFinishServerTime;
     private float _finishSentRealtime;
     private bool _isPlayerFinishAnnounced;
 
-    // RaceManagerへ渡した、相手のゴールのサーバーの時刻（同じ値を何度も渡さないため）。
-    private double _appliedRemoteFinishServerTime = double.NaN;
+    // RaceManagerへ渡した、ほかのレーサーのゴールのサーバーの時刻と順位（同じ値を何度も渡さないため）。
+    private readonly double[] _appliedFinishServerTimes = new double[NetworkRacerIds.Max];
+    private readonly int[] _appliedRanks = new int[NetworkRacerIds.Max];
 
     public bool IsOnline => _session != null;
 
     private void Awake()
     {
+        for (int i = 0; i < NetworkRacerIds.Max; i++)
+        {
+            _appliedFinishServerTimes[i] = double.NaN;
+        }
+
         NetworkSession session = NetworkSession.Current;
-        if (session == null || !session.IsJoined)
+        bool isClient = session != null && session.IsJoined;
+        bool isServer = session != null && session.IsServer;
+        if (!isClient && !isServer)
         {
             Log("オンラインではないため、通常のレースにします");
             return;
@@ -75,25 +102,59 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
         _raceManager = FindAnyObjectByType<RaceManager>();
         _playerManager = _raceManager != null ? _raceManager.PlayerManager : null;
-        if (_raceManager == null || _playerManager == null)
+        if (_raceManager == null || (isClient && _playerManager == null))
         {
             Debug.LogError("NetworkRaceBootstrapper: シーンに RaceManager が無いか、RaceManager の Player Manager が未設定です。通常のレースにします", this);
             return;
         }
 
         _session = session;
-        _localSlot = session.LocalSlot;
-        _remoteSlot = _localSlot == 0 ? 1 : 0;
+        _isServer = isServer;
+        _table = new NetworkRacerTable(_raceManager);
 
         if (_remoteVisualPrefab == null)
         {
-            Debug.LogWarning("NetworkRaceBootstrapper: Remote Visual Prefab が未設定のため、相手が見えません（接触・体当たりの判定もなし）", this);
+            Debug.LogWarning("NetworkRaceBootstrapper: Remote Visual Prefab が未設定のため、プレイヤーの代役が見えません（接触・体当たりの判定もなし）", this);
         }
 
-        _remoteRacer = RemoteRacer.Create(_remoteVisualPrefab);
-        _remoteRacer.SetSlot(_remoteSlot);
+        if (_boostHitProfile == null && _playerManager != null)
+        {
+            _boostHitProfile = ReadPrivateField<BoostHitProfile>(_playerManager, typeof(RacerManagerBase), "_boostHitProfile");
+        }
 
-        // CPUはオンラインでは走らせない（段階3でサーバーが動かすまで）。
+        if (_isServer)
+        {
+            SetUpServer();
+        }
+        else
+        {
+            SetUpClient();
+        }
+    }
+
+    // プレイヤーのPC：自分のPlayer＋相手の代役＋CPUの代役。
+    private void SetUpClient()
+    {
+        _localSlot = _session.LocalSlot;
+        _table.AddOwned(_localSlot, _playerManager);
+
+        var others = new List<GameObject>();
+        int remoteSlot = _localSlot == 0 ? 1 : 0;
+        others.Add(CreatePlayerProxy(remoteSlot).gameObject);
+
+        List<GameObject> cpus = CollectCpus();
+        for (int i = 0; i < cpus.Count; i++)
+        {
+            GameObject cpu = cpus[i];
+            cpu.SetActive(false);
+            int racerId = NetworkRacerIds.FirstCpu + i;
+            RemoteRacer proxy = RemoteRacer.Create(cpu, racerId, NetworkSession.GetRacerName(racerId));
+            proxy.SetBoostHitProfile(ReadCpuBoostHitProfile(cpu));
+            _table.AddProxy(proxy);
+            others.Add(proxy.gameObject);
+        }
+
+        // 数えなかったCPU（IRacerが無い・人数を超えた）も止める。
         foreach (GameObject cpu in _raceManager.CpuRacers)
         {
             if (cpu != null)
@@ -102,42 +163,137 @@ public class NetworkRaceBootstrapper : MonoBehaviour
             }
         }
 
-        _raceManager.OverrideParticipants(_localSlot, new[] { _remoteRacer.gameObject });
-        ReplaceIntro();
-
-        if (_boostHitProfile == null)
-        {
-            _boostHitProfile = ReadPrivateField<BoostHitProfile>(_playerManager, typeof(RacerManagerBase), "_boostHitProfile");
-        }
-
-        if (_boostHitProfile == null)
-        {
-            Debug.LogWarning("NetworkRaceBootstrapper: Boost Hit Profile が見つからないため、相手にブーストを当てられません", this);
-        }
-
-        _remoteRacer.SetBoostHitProfile(_boostHitProfile);
-        Log($"オンライン：自分は{NetworkSession.GetPlayerName(_localSlot)}（グリッド{_localSlot}）、相手は{NetworkSession.GetPlayerName(_remoteSlot)}");
+        _raceManager.OverrideParticipants(_localSlot, others.ToArray());
+        ReplaceIntro(-1);
+        Log($"オンライン：自分は{NetworkSession.GetPlayerName(_localSlot)}（グリッド{_localSlot}）、相手は{NetworkSession.GetPlayerName(remoteSlot)}、CPUの代役 {cpus.Count}体");
     }
 
-    // スタートの演出をNetworkRaceStartGateに差し替える（2人の準備がそろってから元の演出を再生する）。
-    private void ReplaceIntro()
+    // サーバー：要らない物を止め、2人の代役＋本物のCPU。
+    private void SetUpServer()
+    {
+        List<string> stopped = NetworkServerScene.Strip(gameObject.scene);
+        Log($"サーバー：CPUのレースに要らない物を止めました（{stopped.Count}個）：{string.Join("、", stopped)}");
+
+        var participants = new List<GameObject>();
+        for (int slot = 0; slot < NetworkSession.MaxPlayers; slot++)
+        {
+            participants.Add(CreatePlayerProxy(slot).gameObject);
+        }
+
+        List<GameObject> cpus = CollectCpus();
+        for (int i = 0; i < cpus.Count; i++)
+        {
+            int racerId = NetworkRacerIds.FirstCpu + i;
+            RacerManagerBase cpu = cpus[i].GetComponent<RacerManagerBase>();
+            if (cpu != null)
+            {
+                _table.AddOwned(racerId, cpu);
+                _cpuIds.Add(racerId);
+                _cpuRacers.Add(cpu);
+                _cpuStates.Add(default);
+            }
+            else
+            {
+                Debug.LogWarning($"NetworkRaceBootstrapper: {cpus[i].name} に RacerManagerBase が無いため、状態を送れません", cpus[i]);
+            }
+
+            participants.Add(cpus[i]);
+        }
+
+        // 数えなかったCPU（IRacerが無い・人数を超えた）は止める。
+        foreach (GameObject cpu in _raceManager.CpuRacers)
+        {
+            if (cpu != null && !cpus.Contains(cpu))
+            {
+                cpu.SetActive(false);
+            }
+        }
+
+        _raceManager.OverrideParticipants(-1, participants.ToArray());
+        ReplaceIntro(cpus.Count);
+        Log($"サーバー：プレイヤーの代役 {NetworkSession.MaxPlayers}体、CPU {cpus.Count}体で走らせます");
+    }
+
+    private RemoteRacer CreatePlayerProxy(int slot)
+    {
+        RemoteRacer proxy = RemoteRacer.Create(_remoteVisualPrefab, slot, NetworkSession.GetPlayerName(slot));
+        if (_boostHitProfile == null)
+        {
+            Debug.LogWarning("NetworkRaceBootstrapper: Boost Hit Profile が見つからないため、プレイヤーの代役にブーストを当てられません", this);
+        }
+
+        proxy.SetBoostHitProfile(_boostHitProfile);
+        _table.AddProxy(proxy);
+        return proxy;
+    }
+
+    // 番号を付けるCPU：RaceManagerのCPUの並び順で、IRacerを持つもの（RaceManagerと同じ数え方。どの機械でも同じ並び）。
+    // 全員でMaxOnlineRacers人までにする。
+    private List<GameObject> CollectCpus()
+    {
+        int maxCpus = Mathf.Min(MaxOnlineRacers, NetworkRacerIds.Max) - NetworkSession.MaxPlayers;
+        var cpus = new List<GameObject>();
+        foreach (GameObject cpu in _raceManager.CpuRacers)
+        {
+            if (cpu == null || cpu.GetComponent<IRacer>() == null)
+            {
+                continue;
+            }
+
+            if (cpus.Count >= maxCpus)
+            {
+                Log($"{cpu.name} はオンラインでは走らせません（全員で{MaxOnlineRacers}人まで。CPUは{maxCpus}体）");
+                continue;
+            }
+
+            cpus.Add(cpu);
+        }
+
+        return cpus;
+    }
+
+    private BoostHitProfile ReadCpuBoostHitProfile(GameObject cpu)
+    {
+        RacerManagerBase racer = cpu.GetComponent<RacerManagerBase>();
+        BoostHitProfile profile = racer != null ? ReadPrivateField<BoostHitProfile>(racer, typeof(RacerManagerBase), "_boostHitProfile") : null;
+        return profile != null ? profile : _boostHitProfile;
+    }
+
+    // スタートの演出をNetworkRaceStartGateに差し替える。serverCpuCountが0以上ならサーバー（演出は再生しない）。
+    private void ReplaceIntro(int serverCpuCount)
     {
         var startGate = GetComponent<NetworkRaceStartGate>();
         if (startGate == null)
         {
-            Debug.LogError("NetworkRaceBootstrapper: 同じオブジェクトに NetworkRaceStartGate が無いため、2人のスタートがそろいません", this);
+            Debug.LogError("NetworkRaceBootstrapper: 同じオブジェクトに NetworkRaceStartGate が無いため、スタートがそろいません", this);
+            if (serverCpuCount >= 0)
+            {
+                _session.SetServerSceneReady(serverCpuCount);
+            }
+
             return;
         }
 
-        // Entryからの画面トランジションは、2人そろうまで真っ黒のままにする（明けるのは読み込みの0.2秒後なので、Awakeのうちに止める）。
-        startGate.HoldScreen();
+        if (serverCpuCount >= 0)
+        {
+            startGate.SetServerMode(serverCpuCount);
+        }
+        else
+        {
+            // Entryからの画面トランジションは、2人そろうまで真っ黒のままにする（明けるのは読み込みの0.2秒後なので、Awakeのうちに止める）。
+            startGate.HoldScreen();
+        }
 
         if (_raceManager.Intro == startGate)
         {
             return;
         }
 
-        startGate.SetInnerIntro(_raceManager.Intro);
+        if (serverCpuCount < 0)
+        {
+            startGate.SetInnerIntro(_raceManager.Intro);
+        }
+
         _raceManager.OverrideIntro(startGate);
     }
 
@@ -149,21 +305,27 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         }
 
         _raceManager.RacerFinished += OnRacerFinished;
-        _raceManager.SetPlayerFinishGate(CanAnnouncePlayerFinish);
         _session.ResultsChanged += OnResultsChanged;
         _session.BoostHitReceived += OnBoostHitReceived;
         _session.RacerEventReceived += OnRacerEventReceived;
-        _playerManager.ShieldBlocked += OnPlayerShieldBlocked;
         _isSubscribed = true;
 
-        if (_jammerProfile == null && _playerManager.JammerLauncher != null)
+        if (!_isServer)
         {
-            _jammerProfile = ReadPrivateField<JammerProfile>(_playerManager.JammerLauncher, typeof(JammerLauncher), "_profile");
+            _raceManager.SetPlayerFinishGate(CanAnnouncePlayerFinish);
+            _rankViews = FindObjectsByType<RankImageView>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         }
 
-        _remoteJammer = new NetworkRemoteJammer(_session, _raceManager, _playerManager, _remoteRacer, _jammerProfile, Log);
+        foreach (KeyValuePair<int, RacerManagerBase> pair in _table.Owned)
+        {
+            int racerId = pair.Key;
+            Action handler = () => OnOwnedShieldBlocked(racerId);
+            pair.Value.ShieldBlocked += handler;
+            _shieldHandlers.Add((pair.Value, handler));
+        }
 
-        _rankViews = FindObjectsByType<RankImageView>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        _remoteJammer = new NetworkRemoteJammer(_session, _raceManager, _table, _jammerProfile, Log);
+        _bombSync = new NetworkBombSync(_session, Log);
     }
 
     private void OnDestroy()
@@ -176,13 +338,21 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         if (_raceManager != null)
         {
             _raceManager.RacerFinished -= OnRacerFinished;
-            _raceManager.SetPlayerFinishGate(null);
+            if (!_isServer)
+            {
+                _raceManager.SetPlayerFinishGate(null);
+            }
         }
 
-        if (_playerManager != null)
+        foreach ((RacerManagerBase racer, Action handler) in _shieldHandlers)
         {
-            _playerManager.ShieldBlocked -= OnPlayerShieldBlocked;
+            if (racer != null)
+            {
+                racer.ShieldBlocked -= handler;
+            }
         }
+
+        _shieldHandlers.Clear();
 
         // NetworkSessionはシーンをまたいで残るので、必ず外す。
         if (_session != null)
@@ -194,6 +364,8 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
         _remoteJammer?.Dispose();
         _remoteJammer = null;
+        _bombSync?.Dispose();
+        _bombSync = null;
     }
 
     private void LateUpdate()
@@ -204,11 +376,17 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         }
 
         SendStateIfNeeded();
-        UpdateRankVisibility();
+        ApplyOtherFinishes();
+        if (!_isServer)
+        {
+            UpdateRankVisibility();
+        }
+
         _remoteJammer?.Tick();
+        _bombSync?.Tick();
     }
 
-    // カウントダウン中・ゴール後も送る（相手の画面で、グリッドに並んだ姿・止まるまでの姿も見えるように）。
+    // カウントダウン中・ゴール後も送る（ほかの画面で、グリッドに並んだ姿・止まるまでの姿も見えるように）。
     private void SendStateIfNeeded()
     {
         _sendTimer += Time.unscaledDeltaTime;
@@ -219,8 +397,34 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         }
 
         _sendTimer = interval > 0f ? _sendTimer % interval : 0f;
-        Transform player = _playerManager.Transform;
-        _session.SendLocalState(player.position, player.rotation, _playerManager.Velocity, _playerManager.IsBoosting, _playerManager.IsShielding, _playerManager.IsStunned);
+        if (!_isServer)
+        {
+            Transform player = _playerManager.Transform;
+            _session.SendLocalState(player.position, player.rotation, _playerManager.Velocity, _playerManager.IsBoosting, _playerManager.IsShielding, _playerManager.IsStunned);
+            return;
+        }
+
+        for (int i = 0; i < _cpuRacers.Count; i++)
+        {
+            RacerManagerBase cpu = _cpuRacers[i];
+            if (cpu == null)
+            {
+                continue;
+            }
+
+            Transform cpuTransform = cpu.Transform;
+            _cpuStates[i] = new NetworkRacerSnapshot
+            {
+                Position = cpuTransform.position,
+                Rotation = cpuTransform.rotation,
+                Velocity = cpu.Velocity,
+                IsBoosting = cpu.IsBoosting,
+                IsShielding = cpu.IsShielding,
+                IsStunned = cpu.IsStunned,
+            };
+        }
+
+        _session.SendCpuStates(_cpuIds, _cpuStates);
     }
 
     // ゴールの手前から、自分のゴールが通知される（順位が確定する）まで隠す。
@@ -267,7 +471,7 @@ public class NetworkRaceBootstrapper : MonoBehaviour
             return true;
         }
 
-        ApplyRemoteFinish();
+        ApplyOtherFinishes();
         return true;
     }
 
@@ -275,100 +479,127 @@ public class NetworkRaceBootstrapper : MonoBehaviour
     private void SendPlayerFinish()
     {
         IReadOnlyRacerData data = _raceManager.PlayerData;
-        _localFinishServerTime = _session.ServerTime - (_raceManager.ElapsedTime - data.FinishTime);
+        _localFinishServerTime = ToFinishServerTime(data.FinishTime);
         _finishSentRealtime = Time.unscaledTime;
         _isFinishSent = true;
         _session.SendFinish(_localFinishServerTime, data.FinishTime);
         Log($"ゴールを送りました（{data.FinishTime:F2}秒、サーバーの時刻 {_localFinishServerTime:F3}）。順位の確定を待ちます");
     }
 
+    // GOからの秒数（この機械）を、サーバーの時刻に直す。
+    private double ToFinishServerTime(float finishTime)
+    {
+        return _session.ServerTime - (_raceManager.ElapsedTime - finishTime);
+    }
+
     private void OnResultsChanged()
     {
-        ApplyRemoteFinish();
+        ApplyOtherFinishes();
     }
 
-    // 相手のゴールを、自分のPCの時間（GOからの秒数）に直してRaceManagerへ渡す。
+    // 代役のゴール（サーバーに記録・確定したもの）を、この機械の時間（GOからの秒数）に直してRaceManagerへ渡す。
     // 自分がゴール済みなら、自分のタイム＋サーバーの時刻の差（順位の比較が正確になる）。まだなら、今の経過時間から逆算する。
-    private void ApplyRemoteFinish()
+    private void ApplyOtherFinishes()
     {
-        double remoteFinishServerTime = _session.GetFinishServerTime(_remoteSlot);
-        if (double.IsNaN(remoteFinishServerTime) || remoteFinishServerTime == _appliedRemoteFinishServerTime)
+        if (_table == null)
         {
             return;
         }
 
-        IReadOnlyRacerData player = _raceManager.PlayerData;
-        float localTime;
-        if (_isFinishSent)
+        foreach (KeyValuePair<int, RemoteRacer> pair in _table.Proxies)
         {
-            localTime = player.FinishTime + (float)(remoteFinishServerTime - _localFinishServerTime);
-
-            // 同じ時刻のときなど、確定した順位と前後が逆にならないようにする。
-            int localRank = _session.GetConfirmedRank(_localSlot);
-            int remoteRank = _session.GetConfirmedRank(_remoteSlot);
-            if (localRank != 0 && remoteRank != 0)
+            int racerId = pair.Key;
+            double finishServerTime = _session.GetFinishServerTime(racerId);
+            int rank = _session.GetConfirmedRank(racerId);
+            if (double.IsNaN(finishServerTime) || pair.Value == null)
             {
-                if (remoteRank < localRank && localTime >= player.FinishTime)
-                {
-                    localTime = player.FinishTime - 0.001f;
-                }
-                else if (remoteRank > localRank && localTime <= player.FinishTime)
-                {
-                    localTime = player.FinishTime + 0.001f;
-                }
+                continue;
+            }
+
+            if (finishServerTime == _appliedFinishServerTimes[racerId] && rank == _appliedRanks[racerId])
+            {
+                continue;
+            }
+
+            float localTime = ToLocalFinishTime(racerId, finishServerTime);
+            _appliedFinishServerTimes[racerId] = finishServerTime;
+            _appliedRanks[racerId] = rank;
+            _raceManager.ConfirmRacerFinish(pair.Value.gameObject, localTime);
+        }
+    }
+
+    private float ToLocalFinishTime(int racerId, double finishServerTime)
+    {
+        IReadOnlyRacerData player = _raceManager.PlayerData;
+        if (!_isFinishSent || player == null)
+        {
+            return _raceManager.ElapsedTime - (float)(_session.ServerTime - finishServerTime);
+        }
+
+        float localTime = player.FinishTime + (float)(finishServerTime - _localFinishServerTime);
+
+        // 同じ時刻のときなど、確定した順位と自分との前後が逆にならないようにする。
+        int localRank = _session.GetConfirmedRank(_localSlot);
+        int otherRank = _session.GetConfirmedRank(racerId);
+        if (localRank != 0 && otherRank != 0)
+        {
+            if (otherRank < localRank && localTime >= player.FinishTime)
+            {
+                localTime = player.FinishTime - 0.001f * (localRank - otherRank);
+            }
+            else if (otherRank > localRank && localTime <= player.FinishTime)
+            {
+                localTime = player.FinishTime + 0.001f * (otherRank - localRank);
             }
         }
-        else
-        {
-            localTime = _raceManager.ElapsedTime - (float)(_session.ServerTime - remoteFinishServerTime);
-        }
 
-        _appliedRemoteFinishServerTime = remoteFinishServerTime;
-        _raceManager.ConfirmRacerFinish(_remoteRacer.gameObject, localTime);
+        return localTime;
     }
 
-    // 相手のPCで、相手のブーストが自分に当たったと決まった。効果は自分のPlayerが今のコードのまま判断してかける。
-    private void OnBoostHitReceived(int slot, NetworkBoostHit hit)
+    // ほかの機械で、担当のレーサーにブーストが当たったと決まった。効果は担当のレーサーが今のコードのまま判断してかける。
+    private void OnBoostHitReceived(NetworkBoostHit hit)
     {
-        if (slot != _remoteSlot)
+        if (!_table.TryGetOwned(hit.TargetId, out RacerManagerBase target))
         {
             return;
         }
 
-        IBoostHitReceiver receiver = _playerManager;
+        IBoostHitReceiver receiver = target;
         EBoostHitResult result = receiver.ReceiveBoostHit(new BoostHitInfo(hit.PushDirection, hit.Closeness, hit.HitShell, hit.AttackerForwardSpeed));
+        string attacker = NetworkRacerIds.IsValid(hit.AttackerId) ? NetworkSession.GetRacerName(hit.AttackerId) : "CPU";
+        string targetName = NetworkSession.GetRacerName(hit.TargetId);
         if (result != hit.PredictedResult)
         {
-            Log($"相手のブーストを受けた：{result}（相手のPCの予測は {hit.PredictedResult}。届くまでの間に状態が変わったため、相手の画面とずれています）");
+            Log($"{attacker} のブーストを {targetName} が受けた：{result}（当てた機械の予測は {hit.PredictedResult}。届くまでの間に状態が変わったため、画面がずれています）");
         }
         else
         {
-            Log($"相手のブーストを受けた：{result}");
+            Log($"{attacker} のブーストを {targetName} が受けた：{result}");
         }
     }
 
-    private void OnRacerEventReceived(int slot, ENetworkRacerEvent racerEvent)
+    private void OnRacerEventReceived(int racerId, ENetworkRacerEvent racerEvent)
     {
-        if (slot != _remoteSlot)
+        if (!_table.TryGetProxy(racerId, out RemoteRacer proxy))
         {
             return;
         }
 
         if (racerEvent == ENetworkRacerEvent.ShieldBlocked)
         {
-            _remoteRacer.PlayShieldBlocked();
+            proxy.PlayShieldBlocked();
         }
     }
 
-    private void OnPlayerShieldBlocked()
+    private void OnOwnedShieldBlocked(int racerId)
     {
         if (NetworkSession.Current == _session)
         {
-            _session.SendRacerEvent(ENetworkRacerEvent.ShieldBlocked);
+            _session.SendRacerEvent(racerId, ENetworkRacerEvent.ShieldBlocked);
         }
     }
 
-    // 他の人のスクリプトを変えずに、Playerと同じ設定のアセットを読むため（Inspectorで設定していないときだけ）。
+    // 他の人のスクリプトを変えずに、同じ設定のアセットを読むため（Inspectorで設定していないときだけ）。
     private static T ReadPrivateField<T>(object target, Type declaringType, string fieldName) where T : class
     {
         FieldInfo field = declaringType.GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
@@ -383,13 +614,26 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
     private void OnRacerFinished(IReadOnlyRacerData data)
     {
-        if (!data.IsPlayer)
+        if (data.IsPlayer)
+        {
+            _isPlayerFinishAnnounced = true;
+            Log($"自分のゴールを通知：{data.CurrentRank}位（サーバーの確定：{_session.GetConfirmedRank(_localSlot)}位）");
+            return;
+        }
+
+        // サーバー：担当のCPUのゴールを記録する（代役のゴールはプレイヤーのPCから届くので、ここでは記録しない）。
+        if (!_isServer)
         {
             return;
         }
 
-        _isPlayerFinishAnnounced = true;
-        Log($"自分のゴールを通知：{data.CurrentRank}位（サーバーの確定：{_session.GetConfirmedRank(_localSlot)}位）");
+        int racerId = _table.GetId(data.Transform);
+        if (racerId < NetworkRacerIds.FirstCpu || !_table.TryGetOwned(racerId, out _))
+        {
+            return;
+        }
+
+        _session.RecordCpuFinish(racerId, ToFinishServerTime(data.FinishTime), data.FinishTime);
     }
 
     private void Log(string message)

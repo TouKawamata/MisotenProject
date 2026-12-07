@@ -17,8 +17,8 @@ LAN でつないだ PC で2人が対戦する機能の仕様・構成・経緯�
 |---|---|---|
 | 1 | ロビー → 2人そろったらゲームシーン（3前で Entry → GameScene に変更） → スタートをそろえる → 相手が見えて一緒に走る → ゴールの記録をサーバーで確定。キーボード。**オンラインでは CPU なし** | 完了（2026-12-03、Unity で確認済み） |
 | 2 | プレイヤー同士のやりとり（接触・ブーストの体当たり・シールド・妨害弾）、相手の演出（ブーストの炎など） | 完了（2026-12-07、Unity で確認済み） |
-| 3前 | 前準備：Entry → GameScene の流れのままオンラインにする（ロビーからの遷移をやめる）。下の「Entry → GameScene でのオンライン」 | 実装済み・コンパイル確認済み（2026-12-07）。**Unity での確認はまだ** |
-| 3 | CPU（サーバーが計算して位置を送る）、ギミック（爆弾）をそろえる。当たりは「担当の機械が効果をかける」形に変更 | 設計を了承（2026-12-07）。**未着手**（別の修正を先にやる）。下の「段階3の設計」 |
+| 3前 | 前準備：Entry → GameScene の流れのままオンラインにする（ロビーからの遷移をやめる）。下の「Entry → GameScene でのオンライン」 | 完了（2026-12-07、Unity で確認済み） |
+| 3 | CPU（サーバーが計算して位置を送る）、ギミック（爆弾）をそろえる。当たりは「担当の機械が効果をかける」形に変更 | 完了（2026-12-07、Unity で確認済み。順位の表示の人数を直した後も確認）。下の「段階3の設計」「段階3の実装」 |
 | 4 | トラッキング入力での確認 | 未着手 |
 
 ## 構成（`AT_Miyata/Network/`）
@@ -30,9 +30,12 @@ Scripts/
   NetworkLobby.cs            NetworkLobby のシーン（OnGUI）：サーバーの待ち場所の表示、デバッグ用の手動接続（「ゲームシーンへ」）
   NetworkRaceBootstrapper.cs ゲームシーンで参加者を差し替え（実行順-6000）、自分の状態（30回/秒）とゴールを送る。シーンの物は自分で探す
   NetworkRaceStartGate.cs    IRaceIntro。準備完了を送り、サーバーが決めた時刻まで待ってから元のスタートの演出を再生する
-  RemoteRacer.cs             相手のプレイヤー（IRacer）。Bootstrapper が実行時に作る。今の位置を予測して表示。接触・体当たり・妨害弾の「代役」。見た目は CPURacer.prefab から計算の部品を外したもの
-  NetworkRemoteJammer.cs     妨害弾のやりとり（自分が撃った弾を送る・相手の弾を自分のPCに作る・結果・リング）。Bootstrapper が作る
-  NetworkInteractionMessages.cs  段階2のメッセージの中身
+  RemoteRacer.cs             この機械が担当しないレーサーの代役（IRacer）。番号（NetworkRacerIds）で状態を読み、今の位置を予測して表示。接触・体当たり・妨害弾の「代役」。見た目は CPURacer.prefab（プレイヤー）・シーンの CPU（CPU）から計算の部品を外したもの
+  NetworkRemoteJammer.cs     妨害弾のやりとり（担当のレーサーが撃った弾を送る・ほかの機械の弾をこの機械に作る・結果・リング）。Bootstrapper が作る
+  NetworkBombSync.cs         段階3。爆弾の爆発をそろえる。Bootstrapper が作る
+  NetworkRacerTable.cs       段階3。番号とこの機械のレーサー（担当・代役）の対応表
+  NetworkServerScene.cs      段階3。サーバーでゲームシーンの要らない物（Player・カメラ・UIなど）を止める
+  NetworkInteractionMessages.cs  やりとりのメッセージの中身と、レーサーの番号（NetworkRacerIds：プレイヤー0・1、CPU 2〜、最大16）
   NetworkRaceHud.cs          仮の表示（OnGUI）：接続の状態・確定した順位
   NetworkRacerSnapshot.cs / NetworkRaceResultEntry.cs  データ
 Prefabs/
@@ -47,7 +50,8 @@ Scenes/
 
 ## 通信
 - NetworkObject・RPC は使わず、**名前付きメッセージ**（`CustomMessagingManager`）だけ。プレハブの登録が要らない。
-- **ゲームシーンへは各プレイヤーがいつもの流れ（Entry → GameScene）で自分のタイミングで移る**（サーバーは読み込みを指示しない。NetworkManager のシーン管理は OFF）。そろえるのはゲームシーンに入ってから（2人の `MR.Ready` がそろったらスタートの時刻を送る）。サーバーは NetworkLobby のシーンで待つ（重いゲームシーンを読まない）。段階3でサーバーがゲームシーンを動かすときに見直す。
+- **ゲームシーンへは各プレイヤーがいつもの流れ（Entry → GameScene）で自分のタイミングで移る**（サーバーは読み込みを指示しない。NetworkManager のシーン管理は OFF）。そろえるのはゲームシーンに入ってから（2人の `MR.Ready` とサーバーのゲームシーンの準備がそろったらスタートの時刻を送る）。
+- サーバーは NetworkLobby のシーンで待ち、**1人目が参加したら GameScene を読む**（段階3。CPU を動かすため）。レースに使った後は、次のレースの `MR.Ready` が届いたときに読み直す。読めないときはエラーのログを出して CPU なしで進める。
 | メッセージ | 向き | 中身 |
 |---|---|---|
 | `MR.Slot` | S→C | 自分の番号（0/1）。接続した順に空いている番号 |
@@ -56,19 +60,22 @@ Scenes/
 | `MR.Start` | S→C | 2人とも接続していて Ready になったら、スタートの時刻（サーバーの時刻＋1秒）。この時刻に画面が明けてスタートの演出 |
 | `MR.IntroDone` | C→S | スタートの演出が終わった（StartGate から） |
 | `MR.Countdown` | S→C | 接続している全員の IntroDone がそろったら、カウントダウンの時刻（サーバーの時刻＋0.3秒） |
-| `MR.State` | C→S→C | 位置・向き・ブースト/シールド/スタン（Unreliable。サーバーがもう1人へ中継） |
+| `MR.State` | C→S→C | [番号]・時刻・位置・向き・速度・ブースト/シールド/スタン（Unreliable。サーバーも持っておき（代役用）、もう1人へ中継） |
+| `MR.CpuStates` | S→C | 段階3。CPU 全員分の状態を1回で（数＋[番号・時刻・位置・向き・速度・フラグ]）。30回/秒 |
 | `MR.Finish` | C→S | ゴールした瞬間のサーバーの時刻（順位用）と、GOからの秒数（表示用） |
-| `MR.Result` | S→C | Slot 順に：タイム・ゴールしたサーバーの時刻（まだなら NaN）・確定した順位（まだなら0） |
-| `MR.BoostHit` | C→S→C | 段階2。ブーストを当てた（押す向き・近さ・shild_01に当たったか・速さ・当てた側の予測） |
-| `MR.JammerFire` | C→S→C | 段階2。妨害弾を撃った（種類の番号・位置・向き・リングを狙うならリングの位置） |
-| `MR.JammerResult` | C→S→C | 段階2。相手の妨害弾が当たった結果（撃った側へ返す） |
-| `MR.RingSwap` | C→S→C | 段階2。自分の妨害弾でリングが減速リングに変わった（リングの位置） |
-| `MR.Event` | C→S→C | 段階2。一度きりの演出（今はシールドで防いだ＝砕ける演出だけ） |
-- `MR.State` には段階2から速度も入れている。段階2のメッセージは、サーバーが中身を見ずに送り主の Slot を付けてもう1人へ中継する（Reliable。レース中だけ）。
+| `MR.Result` | S→C | 番号順（16人分）に：タイム・ゴールしたサーバーの時刻（まだなら NaN）・確定した順位（まだなら0） |
+| `MR.BoostHit` | 担当へ | ブーストを当てた（当てた番号・当てられた番号・押す向き・近さ・shild_01に当たったか・速さ・当てた側の予測）。宛先＝当てられたレーサー |
+| `MR.JammerFire` | 全員へ | 妨害弾を撃った（撃った番号・狙った番号・種類のアセット名・位置・向き・リングを狙うならリングの位置） |
+| `MR.JammerResult` | 担当へ | ほかの機械の弾が担当のレーサーに当たった結果。宛先＝撃ったレーサー |
+| `MR.RingSwap` | 全員へ | 担当のレーサーの妨害弾でリングが減速リングに変わった（リングの位置） |
+| `MR.Event` | 全員へ | 一度きりの演出（番号・演出。今はシールドで防いだ＝砕ける演出だけ） |
+| `MR.Bomb` | 全員へ | 段階3。爆弾が爆発した（位置） |
+- やりとりのメッセージ（段階3から）：Client は先頭に宛先（レーサーの番号、または全員＝-2）を付けてサーバーへ送る。サーバーは中身を見ずに、プレイヤー宛てならその Client へ、CPU 宛てなら自分で受け取り、全員宛てなら送り主以外の Client へ送って自分でも受け取る（Reliable。レース中だけ）。サーバーが送るときは宛先の Client へ直接。
 - サーバーの状態：Lobby（接続を受け付け、2人の Ready を待つ）→ スタートの時刻を送ったら Racing → 接続している全員の順位が確定するか、全員が抜けたら Lobby に戻る（同じ接続のまま次のレースができる）。
   - Racing の間は接続を断る（ConnectionApproval）。満員のときも断る。
   - Racing の途中で Ready が届いたら（レースを抜けてタイトルからやり直した）、前のレースを終わりにして Lobby に戻す（警告のログ）。ゴールの記録は Racing の間だけ受け付ける。
-- グリッド：自分の Player はグリッド＝自分の Slot。相手は CPU の欄に入るので空いている方へ並ぶ → 2台の PC で並びがそろう。
+- グリッド：番号の順。PC では自分の Player がグリッド＝自分の Slot、CPU の欄を [相手, CPU の代役…] にすると相手は空いている方へ、CPU は 2 から並ぶ。サーバーは Player なしで [P0の代役, P1の代役, CPU…]。→ どの機械でも同じ並び。
+- サーバーの順位の確定：接続しているプレイヤーと CPU（`SetServerSceneReady` で知らせた数）の全員を見る。Lobby に戻るのはプレイヤー全員の順位が確定したとき。
 
 ## 既存ファイルの変更（承認済み、2026-12-03）
 - `Packages/manifest.json`：`com.unity.netcode.gameobjects` 2.13.1、`com.unity.transport` 2.7.4、`com.unity.multiplayer.playmode` 2.0.2 を追加。
@@ -147,8 +154,7 @@ Scenes/
 5. 相手のブーストの炎・シールド・スタンの電流が見える。
 - Console のログ：`RemoteRacer(...)`：「ブーストを当てた → 相手のPCへ送りました」、`NetworkRaceBootstrapper`：「相手のブーストを受けた」「妨害弾…」。
 
-## 段階3の設計（2026-12-07 に方向を了承。未着手）
-別の修正を先にすることになったので、設計だけ残す。始めるときは、下の「残っている確認」を先に聞く。
+## 段階3の設計（2026-12-07 に了承。実装は下の「段階3の実装」）
 
 ### サーバーもゲームシーンを読む
 - サーバーも GameScene を読む（描画なし。`-batchmode -nographics`）。今は「サーバーは NetworkLobby のシーンで待つ」ので、読み込むタイミング（例：1人目の Ready が届いたら）を決め、通信の節の説明を直す。NetworkRaceRig はサーバーでも動くようにする（今はオンラインの Client のときだけ動く）。
@@ -179,22 +185,53 @@ Scenes/
 
 ### ギミック
 - 爆弾（`AT_Takahashi/Gimmick/Script/Bomb.cs`）：どこかの機械で爆発したら全員へ知らせ、ほかの機械でも同じ爆弾を爆発させる。爆風の効果は、各機械が自分の担当のレーサーにだけかかる（爆弾は `Physics.OverlapSphere` で `IGimmickRacer` を探すので、代役は対象にならない）。爆弾の見分けは位置で。
-  - `Explode` は private で、外から爆発させる口が無い。`OnRacerEnter(GimmickContact)` で代用できるかを先に調べ、無理なら `public void ExplodeFromNetwork()` を足す変更を高橋さんに承認をもらう。
+  - `Explode` は private だが、`OnRacerEnter(in GimmickContact)` が public で、触れたレーサーを使わず爆発するので、それで代用した（**Bomb.cs は変えていない**）。
 - 減速エリア：動かないので不要。リング：段階2の仕組みに CPU の撃った弾も入れる。
 
 ### CPU の判断（`AT_Miyata/CPU/Scripts/CpuPerception.cs`）
-- 追い上げ補正は `IsPlayer` のレーサーとの差を使うが、サーバーには Player がいない。**先頭のプレイヤーとの差**を使う案（未確認）。
+- 追い上げ補正は `IsPlayer` のレーサーとの差を使うが、サーバーには Player がいない。**先頭のプレイヤーとの差**を使う（2026-12-07 ユーザーが了承）。
 
 ### 他の人のファイルの変更
 - `AT_Kawamata/Race/Scripts/RaceManager.cs`（方向は了承。実装するときに差分を見せる）：`OverrideParticipants` の Player のグリッド番号に -1 を渡すと Player なしにする。Player の Initialize を呼ばない、Player の順位のログ（`LogPlayerRankChange`）をしない、レース終了は全員ゴールで、`PlayerData` は null。-1 を渡さなければ今までどおり。
-- `Bomb.cs`：上のとおり、必要なときだけ。
+- `Bomb.cs`：変えずに済んだ。
 
 ### 入れないもの
 - オンラインでのポーズ、トラッキング入力での確認（段階4）。
 
-### 残っている確認（始める前に聞く）
-- 追い上げ補正を「先頭のプレイヤーとの差」にしてよいか。
-- ~~段階2は Unity で確認できたか~~ → 確認済み（2026-12-07）。
+### 妨害弾の狙う相手（2026-12-07 ユーザーと相談）
+- 今は**撃った機械の順位**で選ぶ（今の JammerLauncher のまま。PC では自分の画面の順位、CPU はサーバーの順位）。代役の位置は通信の分だけ遅れるので、僅差だと「1つ前」の判断が機械ごとに違うことがある。
+- ~~案：サーバーの順位を基準にする~~ → **しないことにした**（2026-12-07 ユーザー）。
+
+## 段階3の実装（2026-12-07、Unity で確認済み）
+- **NetworkSession**：状態の入れ物・ゴールの記録を番号（16人分）にした。`SendCpuStates`・`RecordCpuFinish`・`SetServerSceneReady(cpuCount)`・`SendBombExploded`。やりとりの宛先の振り分け（上の「通信」）。サーバーの GameScene の読み込み（`StartServer(port, frameRate, gameSceneName)`）。読み直すときは前のレースのスタート・カウントダウンの時刻を消す。終わったレースのシーンの CPU の状態は送らない。
+- **NetworkRaceBootstrapper**：
+  - PC：自分の Player（担当）＋相手の代役＋CPU の代役（`RemoteRacer.Create(シーンのCPU, 番号, 名前)`。シーンの CPU は止める）。CPU の代役の Boost Hit Profile はその CPU のものをリフレクションで読む。
+  - サーバー：`NetworkServerScene.Strip` で要らない物を止め（止めた物をログに出す）、P0・P1 の代役＋本物の CPU。CPU の状態を30回/秒送る。CPU のゴール（`RacerFinished`）をサーバーの時刻に直して記録。StartGate はサーバーモード（演出なし、時刻まで待つだけ）。
+  - 両方：届いたブーストは宛先が担当のレーサーなら `ReceiveBoostHit`。担当のレーサーのシールドで防いだ → `MR.Event`。代役のゴールは、サーバーに記録された時刻をこの機械の時間に直して `ConfirmRacerFinish`（毎フレーム確認。順位が確定したら前後を直す）。
+- **人数**（2026-12-07、Unity で試した後）：オンラインは全員で8人まで（`NetworkRaceBootstrapper.MaxOnlineRacers`）。GameScene の CPU 7体＋2人＝9人だと、順位の数字の画像（`UI_number1`〜`8`）が足りず、人数・スラッシュ・9位が出なかったため。RaceManager の CPU の並びの後ろから外す（ユーザーが選んだ）。画像を増やしたら定数を変える。
+- **RemoteRacer**：Slot → 番号。`ICpuHumanRacer` を実装（プレイヤーの代役なら true）。シーンの CPU を写すとき、位置を自分に合わせ、止まっている見た目を動かす。ブーストを当てたら [当てた番号（PC なら自分の Slot、サーバーなら None）, 当てられた番号] を付けて送る。
+- **NetworkRemoteJammer**：担当のレーサー全員（PC は Player、サーバーは CPU 全員）の発射台を見る。種類はアセットの名前で送る（Player と CPU で発射台の種類の並びが違うため）。ほかの機械の弾の撃ち主はその代役、コースのガイドは担当のレーサーのものを借りる。
+- **NetworkBombSync**：爆弾の `Exploded` を見て全員へ知らせる（1秒ごとに爆弾を探し直す）。届いたら、3m 以内のまだ爆発していない（Collider が有効な）爆弾を `OnRacerEnter(default)` で爆発させる（それは知らせ返さない）。
+- **CPU**（`AT_Miyata/CPU`）：`ICpuHumanRacer.cs` を追加。`CpuPerception.UpdateOthers` は、人（`IsPlayer` か `ICpuHumanRacer.IsHumanRacer`）のうち先頭との差を `GapToPlayer` にする。オフライン（Player 1人）では今までと同じ。
+- **NetworkConnector / NetworkLobby**：`StartServer` にゲームシーンの名前を渡す（Connector は Server Game Scene Name、初期値 `GameScene`。Lobby は Game Scene Name）。
+- **RaceManager.cs**（2026-12-07 承認）：`OverrideParticipants` の Player のグリッド番号に -1 を渡すと Player なし（Player の Initialize・順位のログをしない、`PlayerData` は null、レース終了の判定で Player を見ない）。
+
+## 分かっている制限（段階3）
+- 妨害弾はどの機械でも作るので、通り道の別のレーサーに機械ごとに当たることがある（効果は担当の機械だけなので、1つの弾が2人に効くことはありうる）。
+- CPU は各 PC では予測の位置（通信の分だけ遅れる）。CPU との僅差の接触・体当たりは、PC とサーバーで食い違うことがある（段階2の相手と同じ）。
+- 妨害弾の狙う相手は撃った機械の順位（上の「妨害弾の狙う相手」）。
+- サーバーの GameScene で要らない物を止めるのは部品の種類で決めている。GameScene に新しい種類の大事な物（レースに要る物）が増えたら、`NetworkServerScene.KeepTypes` に足す。サーバーのログ「要らない物を止めました」で確かめられる。
+- サーバーで GameLifetimeScope（VContainer）が、止めた物（カメラ・UI など）を登録していると、エラーになるかもしれない（Unity で確認する）。
+- 減速エリアはそろえない（動かないので不要）。爆弾以外の動くギミックが増えたら、同じようにそろえる必要がある。
+
+## 段階3の確認の手順（Unity）
+1. 準備は「テストの手順」と同じ（GameScene に NetworkRaceRig、Multiplayer Play Mode で Player 2・3、メインに Server タグ）。**GameScene が Scene List にあること**（サーバーが読む）。
+2. 再生 → メインのエディタはサーバーになって NetworkLobby へ。1人目が参加すると、サーバーが GameScene を読む（ログ「GameScene を読み込みます」「要らない物を止めました（…）」「ゲームシーンの準備ができました（CPU N体）」）。
+3. 2人が GameScene へ入ると、そろってスタート。**CPU が両方の画面で同じように走る**（グリッドの並びも同じ）。
+4. CPU にブーストを当てる → CPU がスタン（サーバーのログ「… のブーストを CPU N が受けた」）。CPU に当てられる → 自分がスタン。
+5. CPU の妨害弾が飛んでくる・自分の弾が CPU に当たる。爆弾を爆発させると、もう1台の画面でも爆発する。
+6. ゴール：CPU も含めて、2台で同じ順位になる。もう一度レースをすると、サーバーが GameScene を読み直す。
+7. CPU の追い上げ補正：先頭のプレイヤーとの差で動く（遅れている人ではなく、先頭の人に合わせる）。
 
 ## Entry → GameScene でのオンライン（段階3の前準備、2026-12-07 実装）
 ユーザーの要望：ビルドの流れ（`TitleScene → EntryScene → GameScene → ResultScene`、`Assets/MainScenes`）を変えずにオンラインにする。ロビーからゲームシーンへ移る形はやめる。MainScenes の GameScene はこれから変わるので、オンラインの部品を移しやすくする。まずは EntryTest（キーボードで遷移できる）で試す。
@@ -218,6 +255,7 @@ Scenes/
 5. 消したもの：NetworkGameScene（シーン・Scene List）、`MR.Load`（`MR.Left` は `MR.Players` に置き換え）、NetworkSceneCreator のゲームシーンを作る部分。
 
 ## 次のセッションへの引き継ぎ（2026-12-07）
-- **ここから読む。** 段階3の前準備（上の節）を実装し、コンパイルを確認した。**ユーザーが Unity で「テストの手順」を試すのを待っている。** 問題がなければ段階3へ。
-- 段階3を始める前に聞くこと：CPU の追い上げ補正を「先頭のプレイヤーとの差」にしてよいか（「段階3の設計」の「残っている確認」）。段階2は Unity で問題なく動いた（2026-12-07 にユーザーが確認）。
-- 段階3の `RaceManager.cs` の変更（Player なし）は、実装するときに差分を見せて承認をもらう。
+- **ここから読む。** 段階3まで完了し、Unity で問題なく動いた（2026-12-07 ユーザーが確認）。コミットはまだ（段階3の前準備からの変更も全部）。
+- 試すときの注意：Entry で接続が終わる前に GameScene へ移ると、その PC はオフラインになる（1人で CPU と走る。不具合ではない）。
+- 問題があれば、まずサーバーのログ（止めた物・CPU の数・順位の確定）を見る。
+- 段階4（トラッキング入力）：オンライン用の修正は要らない見込み（2026-12-07 ユーザーと相談）。本番は PC ごとにカメラと pose_sender.py があり、それぞれ自分の PC の 9000番へ送るので混ざらない。サーバーは Entry を通らず、GameScene の TrackingInput は止めるので 9000番を開かない（サーバーのログ「止めました」に入っているかで確かめる）。混ざるのは1台で2人を動かすテストのときだけ（制限に書いたとおり）。PC が2台そろったら試す。

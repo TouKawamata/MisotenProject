@@ -36,6 +36,9 @@ public class NetworkConnector : MonoBehaviour
     [Tooltip("サーバーになったときに移るシーン（Build ProfilesのScene Listに入っている必要がある）。空ならこのシーンのまま")]
     [SerializeField] private string _serverSceneName = "NetworkLobby";
 
+    [Tooltip("サーバーがCPUを動かすゲームシーン（1人目が参加したら読み込む。Build ProfilesのScene Listに入っている必要がある）")]
+    [SerializeField] private string _serverGameSceneName = "GameScene";
+
     [Tooltip("サーバーのフレームレートの上限")]
     [SerializeField] private int _serverFrameRate = 60;
 
@@ -164,7 +167,7 @@ public class NetworkConnector : MonoBehaviour
 
     private void StartServer()
     {
-        if (NetworkSession.StartServer(_port, _serverFrameRate) == null)
+        if (NetworkSession.StartServer(_port, _serverFrameRate, _serverGameSceneName) == null)
         {
             return;
         }

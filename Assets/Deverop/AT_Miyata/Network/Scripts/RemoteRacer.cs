@@ -5,7 +5,8 @@ using AT_Murayama.CharacterElectricity;
 using AT_Murayama.PlayerAnimation;
 using UnityEngine;
 
-// オンライン対戦の相手のプレイヤー（IRacer）。自分では計算せず、NetworkSessionに届いた相手の状態から位置を出すだけ。
+// オンライン対戦で、この機械が担当しないレーサーの「代役」（IRacer）。自分では計算せず、NetworkSessionに届いた状態から位置を出すだけ。
+// 段階3から、プレイヤーのPCでは相手のプレイヤーとCPU、サーバーでは2人のプレイヤーの代役になる（番号＝NetworkRacerIds）。
 // シーンには置かず、オンラインのときだけNetworkRaceBootstrapperが実行時に作る（Create）。
 // RaceManagerのCPUの欄に入れて参加させる（NetworkRaceBootstrapperが差し替える）ので、順位・ミニマップなどは今の仕組みのまま相手も対象になる。
 // 見た目は、Visual Prefab（CPURacer.prefabなど）を子に作り、計算の部品を外して使う。
@@ -35,7 +36,7 @@ using UnityEngine;
 //   自分の撃った弾が自分のPCで相手に当たっても、効果は出さずIgnoredを返す（見た目だけ。相手のPCに作られた同じ弾で決まる）。
 //   相手の撃った弾（NetworkRemoteJammerが自分のPCに作る）が自分のPlayerに当たったら、弾は撃った人（この相手）へ結果を知らせてくるので、
 //   それをJammerLandedReportedで出す（NetworkRemoteJammerが相手のPCへ送る）。
-public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitReceiver, IBoostAttacker, IJammerHitReceiver, IJammerShooter
+public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitReceiver, IBoostAttacker, IJammerHitReceiver, IJammerShooter, ICpuHumanRacer
 {
     [Tooltip("見た目に使うレーサーのPrefab（CPURacer.prefabなど）。計算の部品は起動時に外す。未設定なら見た目なし（接触・体当たりの判定もなし）")]
     [SerializeField] private GameObject _visualPrefab;
@@ -69,7 +70,8 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
     [Header("デバッグ")]
     [SerializeField] private bool _showDebugLogs = true;
 
-    private int _slot = -1;
+    // ネットワークの番号（NetworkRacerIds。プレイヤーはSlot、CPUは2から）。
+    private int _racerId = NetworkRacerIds.None;
     private NetworkRacerSnapshot _current;
     private bool _hasReceived;
     private IReadOnlyRacerData _data;
@@ -122,7 +124,10 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
 
     public bool IsStunned => _current.IsStunned;
 
-    public int Slot => _slot;
+    public int RacerId => _racerId;
+
+    // プレイヤー（人）の代役か（CPUの追い上げ補正が、先頭のプレイヤーとの差を見るのに使う）。
+    public bool IsHumanRacer => NetworkRacerIds.IsPlayer(_racerId);
 
     // 直近のTickでRaceManagerから受け取った、相手の情報（妨害弾の撃ち主として使う）。
     public IReadOnlyRacerData Data => _data;
@@ -136,21 +141,16 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
     public bool IgnoresContact => !_hasReceived || _current.IsBoosting;
 
     // 実行時に作る（NetworkRaceBootstrapperが、オンラインのときだけ）。見た目はAwakeで作るので、止めた状態で設定してから動かす。
-    public static RemoteRacer Create(GameObject visualPrefab)
+    // visualSourceはPrefabでも、シーンのCPU（止めたもの）でもよい（複製して計算の部品を外す）。
+    public static RemoteRacer Create(GameObject visualSource, int racerId, string displayName)
     {
-        var gameObject = new GameObject("RemotePlayer");
+        var gameObject = new GameObject(displayName);
         gameObject.SetActive(false);
         RemoteRacer racer = gameObject.AddComponent<RemoteRacer>();
-        racer._visualPrefab = visualPrefab;
+        racer._visualPrefab = visualSource;
+        racer._racerId = racerId;
         gameObject.SetActive(true);
         return racer;
-    }
-
-    // 相手のSlot。NetworkRaceBootstrapperが設定する。
-    public void SetSlot(int slot)
-    {
-        _slot = slot;
-        name = NetworkSession.GetPlayerName(slot);
     }
 
     // 体当たりの結果の予測に使う。自分のPlayerと同じアセット（NetworkRaceBootstrapperが渡す）。
@@ -207,12 +207,12 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
     private void Update()
     {
         NetworkSession session = NetworkSession.Current;
-        if (session == null || _slot < 0)
+        if (session == null || !NetworkRacerIds.IsValid(_racerId))
         {
             return;
         }
 
-        IReadOnlyList<NetworkRacerSnapshot> snapshots = session.GetSnapshots(_slot);
+        IReadOnlyList<NetworkRacerSnapshot> snapshots = session.GetSnapshots(_racerId);
         if (snapshots.Count == 0)
         {
             return;
@@ -423,6 +423,9 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
         {
             session.SendBoostHit(new NetworkBoostHit
             {
+                // 当てたのは、プレイヤーのPCなら自分のPlayer。サーバー（CPU）では分からないので None（受け取る側はログにしか使わない）。
+                AttackerId = session.LocalSlot >= 0 ? session.LocalSlot : NetworkRacerIds.None,
+                TargetId = _racerId,
                 PushDirection = hit.PushDirection,
                 Closeness = hit.Closeness,
                 HitShell = hit.HitShell,
@@ -431,7 +434,7 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
             });
         }
 
-        Log($"ブーストを当てた → 相手のPCへ送りました（予測：{predicted}、近さ {hit.Closeness:F2}、shild_01 {hit.HitShell}）");
+        Log($"ブーストを当てた → 担当の機械へ送りました（予測：{predicted}、近さ {hit.Closeness:F2}、shild_01 {hit.HitShell}）");
         return predicted;
     }
 
@@ -611,11 +614,18 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
 
         GameObject visual = Instantiate(_visualPrefab, holder.transform, false);
         visual.name = "Visual";
+
+        // シーンのCPUを写したときは、シーンでの位置が付いてくるので、自分の位置に合わせる。
+        visual.transform.localPosition = Vector3.zero;
+        visual.transform.localRotation = Quaternion.identity;
         CopyBoostEffectSettings(visual);
         StripVisual(visual);
         FindVisualParts(visual);
 
         visual.transform.SetParent(transform, false);
+
+        // 止めてあるシーンのCPUを写したときは、写したものも止まっているので動かす（計算の部品は外した後）。
+        visual.SetActive(true);
         Destroy(holder);
     }
 

@@ -11,6 +11,8 @@ using UnityEngine;
 //   4. 演出が終わったら「演出の終わり」を送って、もう一度待つ。2人そろうとサーバーがカウントダウンの時刻を送ってくるので、
 //      その時刻にPlayAsyncを終える（RaceManagerがカウントダウンを始める）。
 // サーバーとの接続が切れたら、待つのをやめてそのまま進める（真っ黒のままにはしない）。
+// サーバー（段階3）：ゲームシーンの準備ができたことをNetworkSessionへ知らせ、スタートの時刻・カウントダウンの時刻まで待つ
+//   （演出は再生しない。演出の部品は止めてある。カウントダウンの長さはどの機械でも同じなので、CPUも同時にスタートする）。
 // オンラインでないとき（サーバーにつながっていない）は、元の演出をそのまま再生する。
 public class NetworkRaceStartGate : MonoBehaviour, IRaceIntro
 {
@@ -20,6 +22,15 @@ public class NetworkRaceStartGate : MonoBehaviour, IRaceIntro
     [SerializeField] private bool _showDebugLogs = true;
 
     private ScreenTransition _heldTransition;
+
+    // サーバーで動かすとき（NetworkRaceBootstrapperが設定する）。-1ならサーバーではない。
+    private int _serverCpuCount = -1;
+
+    // サーバーで動かす（NetworkRaceBootstrapperが呼ぶ）。cpuCountはゲームシーンのCPUの数。
+    public void SetServerMode(int cpuCount)
+    {
+        _serverCpuCount = cpuCount;
+    }
 
     // 元のスタートの演出を入れる（NetworkRaceBootstrapperが、RaceManagerのIntroを差し替えるときに呼ぶ）。
     public void SetInnerIntro(MonoBehaviour innerIntro)
@@ -47,6 +58,12 @@ public class NetworkRaceStartGate : MonoBehaviour, IRaceIntro
     public async UniTask PlayAsync(CancellationToken token)
     {
         NetworkSession session = NetworkSession.Current;
+        if (_serverCpuCount >= 0 && session != null && session.IsServer)
+        {
+            await PlayAsServerAsync(session, token);
+            return;
+        }
+
         bool isOnline = session != null && session.IsJoined;
         try
         {
@@ -75,6 +92,16 @@ public class NetworkRaceStartGate : MonoBehaviour, IRaceIntro
         {
             await WaitForCountdownAsync(session, token);
         }
+    }
+
+    // サーバー：準備ができたことを知らせ、スタート・カウントダウンの時刻まで待つ。
+    private async UniTask PlayAsServerAsync(NetworkSession session, CancellationToken token)
+    {
+        session.SetServerSceneReady(_serverCpuCount);
+        await UniTask.WaitUntil(() => !IsAlive(session) || (session.HasRaceStartTime && session.ServerTime >= session.RaceStartServerTime), cancellationToken: token);
+        Log("スタートの時刻になりました（サーバーは演出を再生しません）");
+        await UniTask.WaitUntil(() => !IsAlive(session) || (session.HasCountdownTime && session.ServerTime >= session.CountdownServerTime), cancellationToken: token);
+        Log($"カウントダウンを始めます（サーバーの時刻 {session.ServerTime:F2}）");
     }
 
     private void OnDestroy()

@@ -104,7 +104,9 @@ public class CpuPerception
             }
 
             float gap = other.DistanceOnCourse - self.DistanceOnCourse;
-            if (other.IsPlayer)
+
+            // 追い上げ補正の基準：人が操作しているレーサー（Player、オンラインではプレイヤーの代役）のうち先頭との差（2026-12-07）。
+            if (IsHuman(other) && (!situation.HasPlayer || gap > situation.GapToPlayer))
             {
                 situation.HasPlayer = true;
                 situation.GapToPlayer = gap;
@@ -121,6 +123,16 @@ public class CpuPerception
             float relativeSpeed = UpdateRelativeSpeed(other.RacerId, gap, deltaTime);
             situation.Others.Add(new CpuRacerView(other, gap, otherOffset, otherOffset - situation.Offset, relativeSpeed));
         }
+    }
+
+    private static bool IsHuman(IReadOnlyRacerData racer)
+    {
+        if (racer.IsPlayer)
+        {
+            return true;
+        }
+
+        return racer.Transform.TryGetComponent(out ICpuHumanRacer human) && human.IsHumanRacer;
     }
 
     private static void UpdateGimmicks(CpuSituation situation, ICourseGuide guide, Vector3 position, Vector3 forward, float lookAhead)

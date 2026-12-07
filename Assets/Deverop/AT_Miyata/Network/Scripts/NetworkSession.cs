@@ -4,23 +4,28 @@ using Unity.Collections;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // オンライン対戦の接続と通信をまとめる窓口（シーンをまたいで残る。static Current）。
-// 構成：サーバー（描画しなくてよい。プレイヤーはいない）＋プレイヤー2人（Client）。
-// ・各プレイヤーのPCが自分のPlayerを計算し、位置・状態をサーバーへ送る。サーバーはもう1人へ中継する。
-// ・サーバーは、プレイヤーの番号（Slot。0か1）の割り当て、スタートの時刻の決定、ゴールの記録の確定を受け持つ。
+// 構成：サーバー（描画しなくてよい）＋プレイヤー2人（Client）。
+// ・レーサーごとに担当の機械を決める（段階3）：プレイヤーはそれぞれのPC、CPUはサーバー。担当の機械がそのレーサーを計算し、状態を送る。
+//   レーサーは「ネットワークの番号」で表す（NetworkRacerIds：プレイヤーはSlot 0・1、CPUは2から）。
+// ・プレイヤーのPCは自分のPlayerの状態をサーバーへ送り、サーバーはもう1人へ中継する。サーバーはCPUの状態を全員へ送る。
+// ・サーバーは、Slotの割り当て、スタート・カウントダウンの時刻の決定、全員のゴールの順位の確定を受け持つ。
 // NetworkObjectは使わず、名前付きメッセージ（CustomMessagingManager）だけでやりとりする。
 // ゲームシーンへは、各プレイヤーがいつもの流れ（Entry → GameScene）で自分のタイミングで移る（サーバーは読み込みを指示しない。
 // NetworkManagerのシーン管理も使わない）。そろえるのはゲームシーンに入ってから：NetworkRaceStartGateが「準備完了」を送り、
-// 2人の準備完了がそろったらサーバーがスタートの時刻を送る（その時刻に画面が明けてスタートの演出）。
-// 演出が終わったら「演出の終わり」を送り、2人そろったらサーバーがカウントダウンの時刻を送る。サーバーはNetworkLobbyのシーンで待つ。
-// 段階2：プレイヤー同士のやりとり（体当たり・妨害弾・リング・一度きりの演出）は、送った人以外へ中身をそのまま中継する（サーバーは中身を見ない）。
+// 2人＋サーバーのゲームシーンの準備がそろったらサーバーがスタートの時刻を送る（その時刻に画面が明けてスタートの演出）。
+// 演出が終わったら「演出の終わり」を送り、2人そろったらサーバーがカウントダウンの時刻を送る。
+// サーバーは、1人目が参加したらゲームシーン（CPUを動かす）を読み込む。レースが終わったら、次のレースの準備完了が届いたときに読み込み直す。
+// レーサー同士のやりとり（体当たり・妨害弾・リング・演出・爆弾）：サーバーは宛先の担当の機械へ届ける（全員宛てなら送った機械以外の全員へ）。
+//   サーバーが担当のもの（CPU宛て・全員宛て）は、サーバーでもイベントを出す。
 public class NetworkSession : MonoBehaviour
 {
     public const int MaxPlayers = 2;
     public const ushort DefaultPort = 7777;
 
-    // ゴールした人の順位を確定するまでに待つ秒数（サーバーの時刻で）。もう1人がそれより早くゴールしていれば、この間に知らせが届く
+    // ゴールした人の順位を確定するまでに待つ秒数（サーバーの時刻で）。ほかの人がそれより早くゴールしていれば、この間に知らせが届く
     // （LANの通信の遅れ＋Clientのサーバーの時刻の推定の遅れより長くする）。
     public const double FinishConfirmMargin = 0.3d;
 
@@ -31,20 +36,25 @@ public class NetworkSession : MonoBehaviour
     private const string IntroDoneMessage = "MR.IntroDone";
     private const string CountdownMessage = "MR.Countdown";
     private const string StateMessage = "MR.State";
+    private const string CpuStatesMessage = "MR.CpuStates";
     private const string FinishMessage = "MR.Finish";
     private const string ResultMessage = "MR.Result";
 
-    // 段階2：プレイヤー同士のやりとり（C→S→もう1人のC）。
+    // レーサー同士のやりとり。先頭に宛先（ルート）を付けて送り、サーバーが届け先を決める。
     private const string BoostHitMessage = "MR.BoostHit";
     private const string JammerFireMessage = "MR.JammerFire";
     private const string JammerResultMessage = "MR.JammerResult";
     private const string RingSwapMessage = "MR.RingSwap";
     private const string EventMessage = "MR.Event";
+    private const string BombMessage = "MR.Bomb";
 
-    private static readonly string[] RelayMessages = { BoostHitMessage, JammerFireMessage, JammerResultMessage, RingSwapMessage, EventMessage };
+    private static readonly string[] InteractionMessages = { BoostHitMessage, JammerFireMessage, JammerResultMessage, RingSwapMessage, EventMessage, BombMessage };
+
+    // やりとりの宛先：全員（送った機械以外）。それ以外の値はレーサーの番号で、そのレーサーの担当の機械へ届ける。
+    private const int RouteBroadcast = -2;
 
     // 補間用に1人分で持っておく状態の数（30回/秒で約2秒分）。
-    private const int MaxSnapshotsPerSlot = 64;
+    private const int MaxSnapshotsPerRacer = 64;
 
     private const byte FlagBoosting = 1 << 0;
     private const byte FlagShielding = 1 << 1;
@@ -52,7 +62,7 @@ public class NetworkSession : MonoBehaviour
 
     private enum EServerPhase
     {
-        // 接続を受け付け、2人の準備完了（ゲームシーンでの配置が終わった）を待っている。
+        // 接続を受け付け、2人の準備完了（ゲームシーンでの配置が終わった）とサーバーのゲームシーンの準備を待っている。
         Lobby,
 
         // スタートの時刻を送った後。接続している全員の順位が確定したらLobbyに戻る。
@@ -72,22 +82,34 @@ public class NetworkSession : MonoBehaviour
     // 2人の演出の終わりがそろってから、カウントダウンを始めるまでの秒数（届くまでの遅れを吸収するため）。
     private float _countdownDelay = 0.3f;
 
+    // サーバー側：CPUを動かすゲームシーン。
+    private string _serverGameSceneName;
+
+    // サーバー側：今のゲームシーンが、まだレースに使っていない（読み込み直さなくてよい）か。
+    private bool _isServerSceneFresh;
+
+    // サーバー側：ゲームシーンで配置が終わった（NetworkRaceStartGateが知らせる）。
+    private bool _isServerSceneReady;
+
+    // サーバー側：ゲームシーンのCPUの数（番号は FirstCpu から）。順位の確定で、全員がゴールしたかを見るのに使う。
+    private int _serverCpuCount;
+
     // Client側：つながるまでのログを出さない（NetworkConnectorが数秒ごとにやり直すため）。
     private bool _isQuietUntilJoined;
 
-    // 両方：ゴールの記録（Slotごと。まだならNaN）。タイムは本人のPCで測ったGOからの秒数（表示用）。
-    private readonly float[] _finishTimes = new float[MaxPlayers];
+    // 両方：ゴールの記録（レーサーの番号ごと。まだならNaN）。タイムは担当の機械で測ったGOからの秒数（表示用）。
+    private readonly float[] _finishTimes = new float[NetworkRacerIds.Max];
 
-    // 両方：ゴールした瞬間のサーバーの時刻（まだならNaN）。2台で同じ時計なので、順位はこれで決める。
-    private readonly double[] _finishServerTimes = new double[MaxPlayers];
+    // 両方：ゴールした瞬間のサーバーの時刻（まだならNaN）。どの機械でも同じ時計なので、順位はこれで決める。
+    private readonly double[] _finishServerTimes = new double[NetworkRacerIds.Max];
 
     // 両方：サーバーが確定した順位（まだなら0）。
-    private readonly int[] _confirmedRanks = new int[MaxPlayers];
+    private readonly int[] _confirmedRanks = new int[NetworkRacerIds.Max];
 
-    // Client側：届いた相手の状態（Slotごと、古い順）。
-    private readonly List<NetworkRacerSnapshot>[] _snapshots = new List<NetworkRacerSnapshot>[MaxPlayers];
+    // 両方：届いたレーサーの状態（番号ごと、古い順）。Clientは相手のプレイヤーとCPU、サーバーは2人のプレイヤー。
+    private readonly List<NetworkRacerSnapshot>[] _snapshots = new List<NetworkRacerSnapshot>[NetworkRacerIds.Max];
 
-    // Client側：接続中のSlot（自分も含む。サーバーから切断の知らせが来たらfalse）。
+    // Client側：接続中のSlot（自分も含む）。
     private readonly bool[] _isSlotConnected = new bool[MaxPlayers];
 
     public static NetworkSession Current { get; private set; }
@@ -118,6 +140,8 @@ public class NetworkSession : MonoBehaviour
     // Clientで、サーバーにつながってSlotを割り当てられた（オンラインのレースができる）。
     public bool IsJoined => Role == ENetworkRole.Client && LocalSlot >= 0 && IsRunning;
 
+    public bool IsServer => Role == ENetworkRole.Server && IsRunning;
+
     public int ConnectedPlayerCount => Role == ENetworkRole.Server ? _slotByClientId.Count : CountConnectedSlots();
 
     // ゴールの記録が変わったとき。
@@ -126,27 +150,32 @@ public class NetworkSession : MonoBehaviour
     // 相手が切断したとき（引数はSlot）。
     public event Action<int> PlayerLeft;
 
-    // 以下は段階2のやりとりを受け取ったとき（Client側）。最初の引数は送った人のSlot。
-    public event Action<int, NetworkBoostHit> BoostHitReceived;
+    // 以下はレーサー同士のやりとりを受け取ったとき（この機械が担当するもの・全員宛てのもの）。
+    public event Action<NetworkBoostHit> BoostHitReceived;
 
-    public event Action<int, NetworkJammerFire> JammerFireReceived;
+    public event Action<NetworkJammerFire> JammerFireReceived;
 
-    public event Action<int, NetworkJammerResult> JammerResultReceived;
+    public event Action<NetworkJammerResult> JammerResultReceived;
 
     // 引数はリングの位置（妨害弾が狙う位置）。
-    public event Action<int, Vector3> RingSwapReceived;
+    public event Action<Vector3> RingSwapReceived;
 
+    // 引数はレーサーの番号と演出。
     public event Action<int, ENetworkRacerEvent> RacerEventReceived;
 
+    // 引数は爆発した爆弾の位置。
+    public event Action<Vector3> BombExplodedReceived;
+
     // サーバーとして起動する。サーバーは描画しないので、垂直同期に頼らずフレームレートの上限（frameRate）を決める
-    // （決めないと全速で回ってCPUを使い切る）。
-    public static NetworkSession StartServer(ushort port, int frameRate = 60)
+    // （決めないと全速で回ってCPUを使い切る）。gameSceneNameは、CPUを動かすゲームシーン（1人目が参加したら読み込む）。
+    public static NetworkSession StartServer(ushort port, int frameRate, string gameSceneName)
     {
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = frameRate;
 
         NetworkSession session = Create();
         session.Role = ENetworkRole.Server;
+        session._serverGameSceneName = gameSceneName;
         session._transport.SetConnectionData("0.0.0.0", port);
         session._networkManager.ConnectionApprovalCallback = session.ApproveConnection;
         session._networkManager.OnClientConnectedCallback += session.OnServerClientConnected;
@@ -197,8 +226,8 @@ public class NetworkSession : MonoBehaviour
         Destroy(gameObject);
     }
 
-    // サーバーへ準備ができたことを知らせる（ゲームシーンの配置が終わった後に呼ぶ）。2人そろうとスタートの時刻が届く。
-    // 新しいレースの始まりなので、前のレースの記録・相手の状態は消す。
+    // サーバーへ準備ができたことを知らせる（ゲームシーンの配置が終わった後に呼ぶ）。そろうとスタートの時刻が届く。
+    // 新しいレースの始まりなので、前のレースの記録・ほかのレーサーの状態は消す。
     public void SendReady()
     {
         ResetRaceState();
@@ -219,21 +248,7 @@ public class NetworkSession : MonoBehaviour
             return;
         }
 
-        byte flags = 0;
-        if (isBoosting)
-        {
-            flags |= FlagBoosting;
-        }
-
-        if (isShielding)
-        {
-            flags |= FlagShielding;
-        }
-
-        if (isStunned)
-        {
-            flags |= FlagStunned;
-        }
+        byte flags = MakeFlags(isBoosting, isShielding, isStunned);
 
         // 自分のPCの時計（位置を計算したフレームの時刻）。NetworkRacerSnapshot.SenderTimeを参照。
         double time = Time.unscaledTimeAsDouble;
@@ -241,6 +256,47 @@ public class NetworkSession : MonoBehaviour
         SendToServer(StateMessage, NetworkDelivery.UnreliableSequenced, (ref FastBufferWriter writer) =>
         {
             WriteState(ref writer, slot, time, position, rotation, velocity, flags);
+        });
+    }
+
+    // サーバー：ゲームシーンの準備ができた（NetworkRaceStartGateから）。cpuCountはゲームシーンのCPUの数。
+    public void SetServerSceneReady(int cpuCount)
+    {
+        if (Role != ENetworkRole.Server)
+        {
+            return;
+        }
+
+        _serverCpuCount = Mathf.Clamp(cpuCount, 0, NetworkRacerIds.Max - NetworkRacerIds.FirstCpu);
+        _isServerSceneReady = true;
+        Log($"ゲームシーンの準備ができました（CPU {_serverCpuCount}体）");
+        TryStartRace();
+    }
+
+    // サーバー：CPUの状態を全員へ送る（1回で全員分。毎フレーム呼んでよい）。
+    public void SendCpuStates(IReadOnlyList<int> racerIds, IReadOnlyList<NetworkRacerSnapshot> states)
+    {
+        if (!IsServer || _slotByClientId.Count == 0 || racerIds.Count == 0)
+        {
+            return;
+        }
+
+        // 終わったレースのゲームシーン（読み込み直す前）のCPUは送らない（次のレースの代役が、前のレースの位置に飛ばないように）。
+        if (_serverPhase != EServerPhase.Racing && !_isServerSceneFresh)
+        {
+            return;
+        }
+
+        double time = Time.unscaledTimeAsDouble;
+        int count = Mathf.Min(racerIds.Count, states.Count);
+        SendToAllClients(CpuStatesMessage, NetworkDelivery.UnreliableSequenced, (ref FastBufferWriter writer) =>
+        {
+            writer.WriteValueSafe(count);
+            for (int i = 0; i < count; i++)
+            {
+                NetworkRacerSnapshot state = states[i];
+                WriteState(ref writer, racerIds[i], time, state.Position, state.Rotation, state.Velocity, MakeFlags(state.IsBoosting, state.IsShielding, state.IsStunned));
+            }
         });
     }
 
@@ -254,11 +310,24 @@ public class NetworkSession : MonoBehaviour
         });
     }
 
-    // ブーストを相手に当てた（自分のPCで判定した）。相手のPCが自分のPlayerに効果をかける。
+    // サーバー：CPUがゴールした。
+    public void RecordCpuFinish(int racerId, double finishServerTime, float finishTime)
+    {
+        if (Role != ENetworkRole.Server || racerId < NetworkRacerIds.FirstCpu || !NetworkRacerIds.IsValid(racerId))
+        {
+            return;
+        }
+
+        RecordFinish(racerId, finishServerTime, finishTime);
+    }
+
+    // ブーストを当てた。当てられたレーサー（TargetId）の担当の機械が効果をかける。
     public void SendBoostHit(NetworkBoostHit hit)
     {
-        SendToServer(BoostHitMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+        SendInteraction(BoostHitMessage, hit.TargetId, (ref FastBufferWriter writer) =>
         {
+            writer.WriteValueSafe(hit.AttackerId);
+            writer.WriteValueSafe(hit.TargetId);
             writer.WriteValueSafe(hit.PushDirection);
             writer.WriteValueSafe(hit.Closeness);
             writer.WriteValueSafe(hit.HitShell);
@@ -267,12 +336,14 @@ public class NetworkSession : MonoBehaviour
         });
     }
 
-    // 妨害弾を撃った。相手のPCが同じ弾を作る。
+    // 妨害弾を撃った。ほかの機械が同じ弾を作る。
     public void SendJammerFire(NetworkJammerFire fire)
     {
-        SendToServer(JammerFireMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+        SendInteraction(JammerFireMessage, RouteBroadcast, (ref FastBufferWriter writer) =>
         {
-            writer.WriteValueSafe(fire.TypeIndex);
+            writer.WriteValueSafe(fire.ShooterId);
+            writer.WriteValueSafe(fire.TargetId);
+            writer.WriteValueSafe(fire.TypeName ?? "");
             writer.WriteValueSafe(fire.Position);
             writer.WriteValueSafe(fire.Direction);
             writer.WriteValueSafe(fire.TargetsRing);
@@ -280,59 +351,76 @@ public class NetworkSession : MonoBehaviour
         });
     }
 
-    // 相手の撃った妨害弾が、自分のPCで自分のPlayerに当たった結果。
+    // ほかの機械の撃った妨害弾が、自分が担当するレーサーに当たった結果。撃ったレーサーの担当の機械へ届ける。
     public void SendJammerResult(NetworkJammerResult result)
     {
-        SendToServer(JammerResultMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+        SendInteraction(JammerResultMessage, result.ShooterId, (ref FastBufferWriter writer) =>
         {
-            writer.WriteValueSafe(result.TypeIndex);
+            writer.WriteValueSafe(result.ShooterId);
+            writer.WriteValueSafe(result.TypeName ?? "");
             writer.WriteValueSafe((byte)result.Result);
         });
     }
 
-    // 自分の撃った妨害弾で、加速リングが減速リングに変わった。ringPositionはリングの位置（妨害弾が狙う位置）。
+    // 自分の機械の妨害弾で、加速リングが減速リングに変わった。ringPositionはリングの位置（妨害弾が狙う位置）。
     public void SendRingSwap(Vector3 ringPosition)
     {
-        SendToServer(RingSwapMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) => writer.WriteValueSafe(ringPosition));
+        SendInteraction(RingSwapMessage, RouteBroadcast, (ref FastBufferWriter writer) => writer.WriteValueSafe(ringPosition));
     }
 
-    public void SendRacerEvent(ENetworkRacerEvent racerEvent)
+    // 自分が担当するレーサーの一度きりの演出。
+    public void SendRacerEvent(int racerId, ENetworkRacerEvent racerEvent)
     {
-        SendToServer(EventMessage, NetworkDelivery.Reliable, (ref FastBufferWriter writer) => writer.WriteValueSafe((byte)racerEvent));
+        SendInteraction(EventMessage, RouteBroadcast, (ref FastBufferWriter writer) =>
+        {
+            writer.WriteValueSafe(racerId);
+            writer.WriteValueSafe((byte)racerEvent);
+        });
     }
 
-    // 相手の状態（古い順）。まだ届いていなければ空。
-    public IReadOnlyList<NetworkRacerSnapshot> GetSnapshots(int slot)
+    // 自分の機械で爆弾が爆発した。
+    public void SendBombExploded(Vector3 position)
     {
-        if (slot < 0 || slot >= MaxPlayers)
+        SendInteraction(BombMessage, RouteBroadcast, (ref FastBufferWriter writer) => writer.WriteValueSafe(position));
+    }
+
+    // そのレーサーの届いた状態（古い順）。まだ届いていなければ空。
+    public IReadOnlyList<NetworkRacerSnapshot> GetSnapshots(int racerId)
+    {
+        if (!NetworkRacerIds.IsValid(racerId))
         {
             return Array.Empty<NetworkRacerSnapshot>();
         }
 
-        return _snapshots[slot];
+        return _snapshots[racerId];
     }
 
     public bool IsSlotConnected(int slot)
     {
+        if (Role == ENetworkRole.Server)
+        {
+            return _slotByClientId.ContainsValue(slot);
+        }
+
         return slot >= 0 && slot < MaxPlayers && _isSlotConnected[slot];
     }
 
     // ゴールの記録。まだゴールしていなければNaN。
-    public float GetFinishTime(int slot)
+    public float GetFinishTime(int racerId)
     {
-        return slot >= 0 && slot < MaxPlayers ? _finishTimes[slot] : float.NaN;
+        return NetworkRacerIds.IsValid(racerId) ? _finishTimes[racerId] : float.NaN;
     }
 
     // ゴールした瞬間のサーバーの時刻。まだゴールしていなければNaN。
-    public double GetFinishServerTime(int slot)
+    public double GetFinishServerTime(int racerId)
     {
-        return slot >= 0 && slot < MaxPlayers ? _finishServerTimes[slot] : double.NaN;
+        return NetworkRacerIds.IsValid(racerId) ? _finishServerTimes[racerId] : double.NaN;
     }
 
     // サーバーが確定した順位。まだ確定していなければ0。
-    public int GetConfirmedRank(int slot)
+    public int GetConfirmedRank(int racerId)
     {
-        return slot >= 0 && slot < MaxPlayers ? _confirmedRanks[slot] : 0;
+        return NetworkRacerIds.IsValid(racerId) ? _confirmedRanks[racerId] : 0;
     }
 
     public static string GetPlayerName(int slot)
@@ -340,11 +428,16 @@ public class NetworkSession : MonoBehaviour
         return $"Player {slot + 1}";
     }
 
+    public static string GetRacerName(int racerId)
+    {
+        return NetworkRacerIds.IsPlayer(racerId) ? GetPlayerName(racerId) : $"CPU {racerId - NetworkRacerIds.FirstCpu + 1}";
+    }
+
     private void Awake()
     {
-        for (int i = 0; i < MaxPlayers; i++)
+        for (int i = 0; i < NetworkRacerIds.Max; i++)
         {
-            _snapshots[i] = new List<NetworkRacerSnapshot>(MaxSnapshotsPerSlot);
+            _snapshots[i] = new List<NetworkRacerSnapshot>(MaxSnapshotsPerRacer);
         }
 
         ResetRaceState();
@@ -401,12 +494,62 @@ public class NetworkSession : MonoBehaviour
         for (int i = 0; i < MaxPlayers; i++)
         {
             _isSlotIntroDone[i] = false;
+            _isSlotReady[i] = false;
+        }
+
+        for (int i = 0; i < NetworkRacerIds.Max; i++)
+        {
             _finishTimes[i] = float.NaN;
             _finishServerTimes[i] = double.NaN;
             _confirmedRanks[i] = 0;
-            _isSlotReady[i] = false;
             _snapshots[i]?.Clear();
         }
+    }
+
+    private void StoreSnapshot(int racerId, double senderTime, Vector3 position, Quaternion rotation, Vector3 velocity, byte flags)
+    {
+        if (!NetworkRacerIds.IsValid(racerId))
+        {
+            return;
+        }
+
+        List<NetworkRacerSnapshot> list = _snapshots[racerId];
+
+        // 順番が入れ替わって届いた古いものは捨てる。
+        if (list.Count > 0 && senderTime <= list[list.Count - 1].SenderTime)
+        {
+            return;
+        }
+
+        if (list.Count >= MaxSnapshotsPerRacer)
+        {
+            list.RemoveAt(0);
+        }
+
+        list.Add(new NetworkRacerSnapshot
+        {
+            SenderTime = senderTime,
+            ReceivedTime = Time.unscaledTimeAsDouble,
+            Position = position,
+            Rotation = rotation,
+            Velocity = velocity,
+            IsBoosting = (flags & FlagBoosting) != 0,
+            IsShielding = (flags & FlagShielding) != 0,
+            IsStunned = (flags & FlagStunned) != 0,
+        });
+    }
+
+    private void RecordFinish(int racerId, double finishServerTime, float finishTime)
+    {
+        if (_serverPhase != EServerPhase.Racing || !double.IsNaN(_finishServerTimes[racerId]))
+        {
+            return;
+        }
+
+        _finishServerTimes[racerId] = finishServerTime;
+        _finishTimes[racerId] = finishTime;
+        Log($"{GetRacerName(racerId)} がゴール（{finishTime:F2}秒、サーバーの時刻 {finishServerTime:F3}、今 {ServerTime:F3}）");
+        ConfirmRanks();
     }
 
     // ===== サーバー =====
@@ -418,10 +561,10 @@ public class NetworkSession : MonoBehaviour
         messaging.RegisterNamedMessageHandler(IntroDoneMessage, OnServerIntroDone);
         messaging.RegisterNamedMessageHandler(StateMessage, OnServerState);
         messaging.RegisterNamedMessageHandler(FinishMessage, OnServerFinish);
-        foreach (string messageName in RelayMessages)
+        foreach (string messageName in InteractionMessages)
         {
             string name = messageName;
-            messaging.RegisterNamedMessageHandler(name, (senderClientId, reader) => OnServerRelay(name, senderClientId, reader));
+            messaging.RegisterNamedMessageHandler(name, (senderClientId, reader) => OnServerInteraction(name, senderClientId, reader));
         }
     }
 
@@ -466,6 +609,9 @@ public class NetworkSession : MonoBehaviour
         BroadcastPlayers();
         UpdateLobbyStatus();
         Log($"{GetPlayerName(slot)} が参加（Client {clientId}）。{StatusText}");
+
+        // プレイヤーがEntryをしている間に、CPUを動かすゲームシーンを読み込んでおく。
+        EnsureServerGameScene();
     }
 
     private void OnServerClientDisconnected(ulong clientId)
@@ -477,12 +623,18 @@ public class NetworkSession : MonoBehaviour
 
         _slotByClientId.Remove(clientId);
         _isSlotReady[slot] = false;
+        _snapshots[slot].Clear();
         Log($"{GetPlayerName(slot)} が切断（Client {clientId}）");
         BroadcastPlayers();
 
         if (_slotByClientId.Count == 0)
         {
-            // 全員いなくなったら、次の対戦を受け付ける。
+            // 全員いなくなったら、次の対戦を受け付ける（ゲームシーンは次の参加のときに読み込み直す）。
+            if (_serverPhase == EServerPhase.Racing)
+            {
+                _isServerSceneFresh = false;
+            }
+
             _serverPhase = EServerPhase.Lobby;
             ResetRaceState();
         }
@@ -498,7 +650,7 @@ public class NetworkSession : MonoBehaviour
         ReturnToLobbyIfAllConfirmed();
     }
 
-    // 準備完了（ゲームシーンで配置が終わった）。2人そろったらスタートの時刻を送る。
+    // 準備完了（ゲームシーンで配置が終わった）。2人とサーバーのゲームシーンがそろったらスタートの時刻を送る。
     private void OnServerReady(ulong senderClientId, FastBufferReader reader)
     {
         if (!_slotByClientId.TryGetValue(senderClientId, out int slot))
@@ -511,13 +663,48 @@ public class NetworkSession : MonoBehaviour
             // 前のレースの途中で抜けて（タイトルへ戻るなど）、次のレースに入ってきた。前のレースは終わりにする。
             Debug.LogWarning($"NetworkSession: {GetPlayerName(slot)} がレースの途中で次のレースの準備をしたため、前のレースを終わりにします");
             _serverPhase = EServerPhase.Lobby;
+            _isServerSceneFresh = false;
         }
 
         _isSlotReady[slot] = true;
         Log($"{GetPlayerName(slot)} の準備ができました");
-        UpdateLobbyStatus();
 
-        if (_slotByClientId.Count < MaxPlayers)
+        // 前のレースに使ったゲームシーンなら、ここで読み込み直す（相手を待っている間に終わる）。
+        EnsureServerGameScene();
+        UpdateLobbyStatus();
+        TryStartRace();
+    }
+
+    // CPUを動かすゲームシーンが、まだレースに使っていない状態になっているようにする（必要なら読み込む）。
+    private void EnsureServerGameScene()
+    {
+        if (_isServerSceneFresh || _serverPhase != EServerPhase.Lobby)
+        {
+            return;
+        }
+
+        _isServerSceneFresh = true;
+        _isServerSceneReady = false;
+
+        // 前のレースの時刻が残っていると、新しいゲームシーンのStartGateがすぐに進んでしまうので消す（準備完了の印は残す）。
+        RaceStartServerTime = double.NaN;
+        CountdownServerTime = double.NaN;
+        if (string.IsNullOrEmpty(_serverGameSceneName) || !Application.CanStreamedLevelBeLoaded(_serverGameSceneName))
+        {
+            Debug.LogError($"NetworkSession: サーバーのゲームシーン '{_serverGameSceneName}' を読み込めません（Build ProfilesのScene Listを確認）。CPUなしで進めます");
+            _isServerSceneReady = true;
+            _serverCpuCount = 0;
+            return;
+        }
+
+        Log($"{_serverGameSceneName} を読み込みます（CPUを動かすため）");
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(_serverGameSceneName);
+    }
+
+    private void TryStartRace()
+    {
+        if (_serverPhase != EServerPhase.Lobby || _slotByClientId.Count < MaxPlayers)
         {
             return;
         }
@@ -530,13 +717,20 @@ public class NetworkSession : MonoBehaviour
             }
         }
 
+        if (!_isServerSceneReady)
+        {
+            Log("2人の準備ができました。サーバーのゲームシーンの準備を待ちます");
+            return;
+        }
+
         StartRace();
     }
 
-    // 2人とも準備ができたら、少し先の時刻を同時に始める時刻として送る（届くまでの遅れを吸収するため）。
+    // そろったら、少し先の時刻を同時に始める時刻として送る（届くまでの遅れを吸収するため）。
     private void StartRace()
     {
         ResetRaceState();
+        _isServerSceneFresh = false;
         double startTime = ServerTime + _startDelay;
         RaceStartServerTime = startTime;
         _serverPhase = EServerPhase.Racing;
@@ -610,7 +804,7 @@ public class NetworkSession : MonoBehaviour
         SendToAllClients(PlayersMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(mask));
     }
 
-    // 送り主のSlotはサーバーが持っている対応で決める（送られてきたSlotは使わない）。もう1人へそのまま中継する。
+    // 送り主のSlotはサーバーが持っている対応で決める（送られてきた番号は使わない）。サーバーでも持っておき（代役が使う）、もう1人へ中継する。
     private void OnServerState(ulong senderClientId, FastBufferReader reader)
     {
         if (!_slotByClientId.TryGetValue(senderClientId, out int slot))
@@ -619,6 +813,7 @@ public class NetworkSession : MonoBehaviour
         }
 
         ReadState(ref reader, out _, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags);
+        StoreSnapshot(slot, time, position, rotation, velocity, flags);
         foreach (KeyValuePair<ulong, int> pair in _slotByClientId)
         {
             if (pair.Key == senderClientId)
@@ -633,14 +828,15 @@ public class NetworkSession : MonoBehaviour
         }
     }
 
-    // 段階2のやりとり：中身は見ずに、送り主のSlotを先頭に付けてもう1人へ中継する。レース中でなければ捨てる。
-    private void OnServerRelay(string messageName, ulong senderClientId, FastBufferReader reader)
+    // レーサー同士のやりとり：先頭の宛先を見て届ける。レース中でなければ捨てる。
+    private void OnServerInteraction(string messageName, ulong senderClientId, FastBufferReader reader)
     {
-        if (_serverPhase != EServerPhase.Racing || !_slotByClientId.TryGetValue(senderClientId, out int slot))
+        if (_serverPhase != EServerPhase.Racing || !_slotByClientId.ContainsKey(senderClientId))
         {
             return;
         }
 
+        reader.ReadValueSafe(out int route);
         int size = reader.Length - reader.Position;
         byte[] payload = new byte[Mathf.Max(0, size)];
         if (size > 0)
@@ -648,18 +844,37 @@ public class NetworkSession : MonoBehaviour
             reader.ReadBytesSafe(ref payload, size);
         }
 
-        foreach (KeyValuePair<ulong, int> pair in _slotByClientId)
-        {
-            if (pair.Key == senderClientId)
-            {
-                continue;
-            }
+        RoutePayload(messageName, route, payload, senderClientId);
+    }
 
-            SendToClient(pair.Key, messageName, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+    // サーバーで：宛先が全員なら送り主以外のClientへ送り、自分でも受け取る。プレイヤー宛てならそのClientへ。CPU宛てなら自分で受け取る。
+    private void RoutePayload(string messageName, int route, byte[] payload, ulong excludeClientId)
+    {
+        if (route == RouteBroadcast || NetworkRacerIds.IsPlayer(route))
+        {
+            foreach (KeyValuePair<ulong, int> pair in _slotByClientId)
             {
-                writer.WriteValueSafe(slot);
-                writer.WriteBytesSafe(payload, payload.Length);
-            });
+                bool isTarget = route == RouteBroadcast ? pair.Key != excludeClientId : pair.Value == route;
+                if (!isTarget)
+                {
+                    continue;
+                }
+
+                SendToClient(pair.Key, messageName, NetworkDelivery.Reliable, (ref FastBufferWriter writer) => writer.WriteBytesSafe(payload, payload.Length));
+            }
+        }
+
+        if (route == RouteBroadcast || !NetworkRacerIds.IsPlayer(route))
+        {
+            var localReader = new FastBufferReader(payload, Allocator.Temp);
+            try
+            {
+                DispatchInteraction(messageName, localReader);
+            }
+            finally
+            {
+                localReader.Dispose();
+            }
         }
     }
 
@@ -672,15 +887,7 @@ public class NetworkSession : MonoBehaviour
 
         reader.ReadValueSafe(out double finishServerTime);
         reader.ReadValueSafe(out float finishTime);
-        if (_serverPhase != EServerPhase.Racing || !double.IsNaN(_finishServerTimes[slot]))
-        {
-            return;
-        }
-
-        _finishServerTimes[slot] = finishServerTime;
-        _finishTimes[slot] = finishTime;
-        Log($"{GetPlayerName(slot)} がゴール（{finishTime:F2}秒、サーバーの時刻 {finishServerTime:F3}、今 {ServerTime:F3}）");
-        ConfirmRanks();
+        RecordFinish(slot, finishServerTime, finishTime);
     }
 
     private void Update()
@@ -691,9 +898,9 @@ public class NetworkSession : MonoBehaviour
         }
     }
 
-    // ゴールした人の順位を確定する。確定してよいのは、もっと早くゴールした人がもう来ないと分かったとき：
-    // ゴールしてからFinishConfirmMarginがたった、または接続している全員がゴールした。
-    // 順位＝自分より早くゴールした人の数＋1（同じ時刻ならSlotの小さい方を先にする）。確定が増えたら全員へ送る。
+    // ゴールしたレーサーの順位を確定する。確定してよいのは、もっと早くゴールした人がもう来ないと分かったとき：
+    // ゴールしてからFinishConfirmMarginがたった、または参加者（接続しているプレイヤーとCPU）の全員がゴールした。
+    // 順位＝自分より早くゴールした人の数＋1（同じ時刻なら番号の小さい方を先にする）。確定が増えたら全員へ送る。
     private void ConfirmRanks()
     {
         bool isAllFinished = true;
@@ -705,11 +912,19 @@ public class NetworkSession : MonoBehaviour
             }
         }
 
-        bool isChanged = false;
-        for (int slot = 0; slot < MaxPlayers; slot++)
+        for (int i = 0; i < _serverCpuCount; i++)
         {
-            double time = _finishServerTimes[slot];
-            if (_confirmedRanks[slot] != 0 || double.IsNaN(time))
+            if (double.IsNaN(_finishServerTimes[NetworkRacerIds.FirstCpu + i]))
+            {
+                isAllFinished = false;
+            }
+        }
+
+        bool isChanged = false;
+        for (int id = 0; id < NetworkRacerIds.Max; id++)
+        {
+            double time = _finishServerTimes[id];
+            if (_confirmedRanks[id] != 0 || double.IsNaN(time))
             {
                 continue;
             }
@@ -720,18 +935,18 @@ public class NetworkSession : MonoBehaviour
             }
 
             int rank = 1;
-            for (int other = 0; other < MaxPlayers; other++)
+            for (int other = 0; other < NetworkRacerIds.Max; other++)
             {
                 double otherTime = _finishServerTimes[other];
-                if (other != slot && !double.IsNaN(otherTime) && (otherTime < time || (otherTime == time && other < slot)))
+                if (other != id && !double.IsNaN(otherTime) && (otherTime < time || (otherTime == time && other < id)))
                 {
                     rank++;
                 }
             }
 
-            _confirmedRanks[slot] = rank;
+            _confirmedRanks[id] = rank;
             isChanged = true;
-            Log($"{GetPlayerName(slot)} の順位を確定：{rank}位");
+            Log($"{GetRacerName(id)} の順位を確定：{rank}位");
         }
 
         if (isChanged)
@@ -743,7 +958,7 @@ public class NetworkSession : MonoBehaviour
         ReturnToLobbyIfAllConfirmed();
     }
 
-    // 接続している全員の順位が確定したら、次のレースの準備完了を受け付ける（記録は次のレースが始まるまで残す）。
+    // 接続しているプレイヤー全員の順位が確定したら、次のレースの準備完了を受け付ける（記録は次のレースが始まるまで残す）。
     private void ReturnToLobbyIfAllConfirmed()
     {
         if (_serverPhase != EServerPhase.Racing || _slotByClientId.Count == 0)
@@ -761,7 +976,7 @@ public class NetworkSession : MonoBehaviour
 
         _serverPhase = EServerPhase.Lobby;
         UpdateLobbyStatus();
-        Log("全員の順位が確定したので、次のレースを受け付けます");
+        Log("プレイヤー全員の順位が確定したので、次のレースを受け付けます");
     }
 
     private void BroadcastResults()
@@ -804,12 +1019,13 @@ public class NetworkSession : MonoBehaviour
         messaging.RegisterNamedMessageHandler(StartMessage, OnClientStart);
         messaging.RegisterNamedMessageHandler(CountdownMessage, OnClientCountdown);
         messaging.RegisterNamedMessageHandler(StateMessage, OnClientState);
+        messaging.RegisterNamedMessageHandler(CpuStatesMessage, OnClientCpuStates);
         messaging.RegisterNamedMessageHandler(ResultMessage, OnClientResult);
-        messaging.RegisterNamedMessageHandler(BoostHitMessage, OnClientBoostHit);
-        messaging.RegisterNamedMessageHandler(JammerFireMessage, OnClientJammerFire);
-        messaging.RegisterNamedMessageHandler(JammerResultMessage, OnClientJammerResult);
-        messaging.RegisterNamedMessageHandler(RingSwapMessage, OnClientRingSwap);
-        messaging.RegisterNamedMessageHandler(EventMessage, OnClientRacerEvent);
+        foreach (string messageName in InteractionMessages)
+        {
+            string name = messageName;
+            messaging.RegisterNamedMessageHandler(name, (senderClientId, reader) => DispatchInteraction(name, reader));
+        }
     }
 
     private void OnClientConnected(ulong clientId)
@@ -890,36 +1106,26 @@ public class NetworkSession : MonoBehaviour
 
     private void OnClientState(ulong senderClientId, FastBufferReader reader)
     {
-        ReadState(ref reader, out int slot, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags);
-        if (slot < 0 || slot >= MaxPlayers || slot == LocalSlot)
+        ReadState(ref reader, out int racerId, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags);
+        if (racerId == LocalSlot)
         {
             return;
         }
 
-        List<NetworkRacerSnapshot> list = _snapshots[slot];
+        StoreSnapshot(racerId, time, position, rotation, velocity, flags);
+    }
 
-        // 順番が入れ替わって届いた古いものは捨てる。
-        if (list.Count > 0 && time <= list[list.Count - 1].SenderTime)
+    private void OnClientCpuStates(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out int count);
+        for (int i = 0; i < count; i++)
         {
-            return;
+            ReadState(ref reader, out int racerId, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags);
+            if (racerId >= NetworkRacerIds.FirstCpu)
+            {
+                StoreSnapshot(racerId, time, position, rotation, velocity, flags);
+            }
         }
-
-        if (list.Count >= MaxSnapshotsPerSlot)
-        {
-            list.RemoveAt(0);
-        }
-
-        list.Add(new NetworkRacerSnapshot
-        {
-            SenderTime = time,
-            ReceivedTime = Time.unscaledTimeAsDouble,
-            Position = position,
-            Rotation = rotation,
-            Velocity = velocity,
-            IsBoosting = (flags & FlagBoosting) != 0,
-            IsShielding = (flags & FlagShielding) != 0,
-            IsStunned = (flags & FlagStunned) != 0,
-        });
     }
 
     private void OnClientResult(ulong senderClientId, FastBufferReader reader)
@@ -930,7 +1136,7 @@ public class NetworkSession : MonoBehaviour
             reader.ReadValueSafe(out float time);
             reader.ReadValueSafe(out double serverTime);
             reader.ReadValueSafe(out int rank);
-            if (i < MaxPlayers)
+            if (NetworkRacerIds.IsValid(i))
             {
                 _finishTimes[i] = time;
                 _finishServerTimes[i] = serverTime;
@@ -939,66 +1145,6 @@ public class NetworkSession : MonoBehaviour
         }
 
         ResultsChanged?.Invoke();
-    }
-
-    // 以下は段階2のやりとり。先頭はサーバーが付けた送り主のSlot。
-
-    private void OnClientBoostHit(ulong senderClientId, FastBufferReader reader)
-    {
-        reader.ReadValueSafe(out int slot);
-        reader.ReadValueSafe(out Vector3 pushDirection);
-        reader.ReadValueSafe(out float closeness);
-        reader.ReadValueSafe(out bool hitShell);
-        reader.ReadValueSafe(out float attackerForwardSpeed);
-        reader.ReadValueSafe(out byte predicted);
-        BoostHitReceived?.Invoke(slot, new NetworkBoostHit
-        {
-            PushDirection = pushDirection,
-            Closeness = closeness,
-            HitShell = hitShell,
-            AttackerForwardSpeed = attackerForwardSpeed,
-            PredictedResult = (EBoostHitResult)predicted,
-        });
-    }
-
-    private void OnClientJammerFire(ulong senderClientId, FastBufferReader reader)
-    {
-        reader.ReadValueSafe(out int slot);
-        reader.ReadValueSafe(out int typeIndex);
-        reader.ReadValueSafe(out Vector3 position);
-        reader.ReadValueSafe(out Vector3 direction);
-        reader.ReadValueSafe(out bool targetsRing);
-        reader.ReadValueSafe(out Vector3 ringPosition);
-        JammerFireReceived?.Invoke(slot, new NetworkJammerFire
-        {
-            TypeIndex = typeIndex,
-            Position = position,
-            Direction = direction,
-            TargetsRing = targetsRing,
-            RingPosition = ringPosition,
-        });
-    }
-
-    private void OnClientJammerResult(ulong senderClientId, FastBufferReader reader)
-    {
-        reader.ReadValueSafe(out int slot);
-        reader.ReadValueSafe(out int typeIndex);
-        reader.ReadValueSafe(out byte result);
-        JammerResultReceived?.Invoke(slot, new NetworkJammerResult { TypeIndex = typeIndex, Result = (EJammerHitResult)result });
-    }
-
-    private void OnClientRingSwap(ulong senderClientId, FastBufferReader reader)
-    {
-        reader.ReadValueSafe(out int slot);
-        reader.ReadValueSafe(out Vector3 ringPosition);
-        RingSwapReceived?.Invoke(slot, ringPosition);
-    }
-
-    private void OnClientRacerEvent(ulong senderClientId, FastBufferReader reader)
-    {
-        reader.ReadValueSafe(out int slot);
-        reader.ReadValueSafe(out byte racerEvent);
-        RacerEventReceived?.Invoke(slot, (ENetworkRacerEvent)racerEvent);
     }
 
     private int CountConnectedSlots()
@@ -1015,13 +1161,105 @@ public class NetworkSession : MonoBehaviour
         return count;
     }
 
+    // ===== やりとりの受け取り（サーバー・Client共通） =====
+
+    private void DispatchInteraction(string messageName, FastBufferReader reader)
+    {
+        switch (messageName)
+        {
+            case BoostHitMessage:
+                reader.ReadValueSafe(out int attackerId);
+                reader.ReadValueSafe(out int targetId);
+                reader.ReadValueSafe(out Vector3 pushDirection);
+                reader.ReadValueSafe(out float closeness);
+                reader.ReadValueSafe(out bool hitShell);
+                reader.ReadValueSafe(out float attackerForwardSpeed);
+                reader.ReadValueSafe(out byte predicted);
+                BoostHitReceived?.Invoke(new NetworkBoostHit
+                {
+                    AttackerId = attackerId,
+                    TargetId = targetId,
+                    PushDirection = pushDirection,
+                    Closeness = closeness,
+                    HitShell = hitShell,
+                    AttackerForwardSpeed = attackerForwardSpeed,
+                    PredictedResult = (EBoostHitResult)predicted,
+                });
+                break;
+
+            case JammerFireMessage:
+                reader.ReadValueSafe(out int shooterId);
+                reader.ReadValueSafe(out int jammerTargetId);
+                reader.ReadValueSafe(out string typeName);
+                reader.ReadValueSafe(out Vector3 position);
+                reader.ReadValueSafe(out Vector3 direction);
+                reader.ReadValueSafe(out bool targetsRing);
+                reader.ReadValueSafe(out Vector3 ringPosition);
+                JammerFireReceived?.Invoke(new NetworkJammerFire
+                {
+                    ShooterId = shooterId,
+                    TargetId = jammerTargetId,
+                    TypeName = typeName,
+                    Position = position,
+                    Direction = direction,
+                    TargetsRing = targetsRing,
+                    RingPosition = ringPosition,
+                });
+                break;
+
+            case JammerResultMessage:
+                reader.ReadValueSafe(out int resultShooterId);
+                reader.ReadValueSafe(out string resultTypeName);
+                reader.ReadValueSafe(out byte result);
+                JammerResultReceived?.Invoke(new NetworkJammerResult { ShooterId = resultShooterId, TypeName = resultTypeName, Result = (EJammerHitResult)result });
+                break;
+
+            case RingSwapMessage:
+                reader.ReadValueSafe(out Vector3 swappedRingPosition);
+                RingSwapReceived?.Invoke(swappedRingPosition);
+                break;
+
+            case EventMessage:
+                reader.ReadValueSafe(out int racerId);
+                reader.ReadValueSafe(out byte racerEvent);
+                RacerEventReceived?.Invoke(racerId, (ENetworkRacerEvent)racerEvent);
+                break;
+
+            case BombMessage:
+                reader.ReadValueSafe(out Vector3 bombPosition);
+                BombExplodedReceived?.Invoke(bombPosition);
+                break;
+        }
+    }
+
     // ===== 送受信の共通部分 =====
 
     private delegate void WriteAction(ref FastBufferWriter writer);
 
-    private static void WriteState(ref FastBufferWriter writer, int slot, double time, Vector3 position, Quaternion rotation, Vector3 velocity, byte flags)
+    private static byte MakeFlags(bool isBoosting, bool isShielding, bool isStunned)
     {
-        writer.WriteValueSafe(slot);
+        byte flags = 0;
+        if (isBoosting)
+        {
+            flags |= FlagBoosting;
+        }
+
+        if (isShielding)
+        {
+            flags |= FlagShielding;
+        }
+
+        if (isStunned)
+        {
+            flags |= FlagStunned;
+        }
+
+        return flags;
+    }
+
+    private static void WriteState(ref FastBufferWriter writer, int racerId, double time, Vector3 position, Quaternion rotation, Vector3 velocity, byte flags)
+    {
+        writer.WriteValueSafe(racerId);
         writer.WriteValueSafe(time);
         writer.WriteValueSafe(position);
         writer.WriteValueSafe(rotation);
@@ -1029,14 +1267,58 @@ public class NetworkSession : MonoBehaviour
         writer.WriteValueSafe(flags);
     }
 
-    private static void ReadState(ref FastBufferReader reader, out int slot, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags)
+    private static void ReadState(ref FastBufferReader reader, out int racerId, out double time, out Vector3 position, out Quaternion rotation, out Vector3 velocity, out byte flags)
     {
-        reader.ReadValueSafe(out slot);
+        reader.ReadValueSafe(out racerId);
         reader.ReadValueSafe(out time);
         reader.ReadValueSafe(out position);
         reader.ReadValueSafe(out rotation);
         reader.ReadValueSafe(out velocity);
         reader.ReadValueSafe(out flags);
+    }
+
+    // やりとりを送る。Client：宛先を先頭に付けてサーバーへ。サーバー：宛先の機械へ（CPU宛て・全員宛ては自分でも受け取る）。
+    private void SendInteraction(string messageName, int route, WriteAction write)
+    {
+        if (Role == ENetworkRole.Client)
+        {
+            SendToServer(messageName, NetworkDelivery.Reliable, (ref FastBufferWriter writer) =>
+            {
+                writer.WriteValueSafe(route);
+                write(ref writer);
+            });
+            return;
+        }
+
+        if (!IsServer || _serverPhase != EServerPhase.Racing)
+        {
+            return;
+        }
+
+        var payloadWriter = new FastBufferWriter(256, Allocator.Temp, 4096);
+        byte[] payload;
+        try
+        {
+            write(ref payloadWriter);
+            payload = payloadWriter.ToArray();
+        }
+        finally
+        {
+            payloadWriter.Dispose();
+        }
+
+        // サーバー自身が送ったものは、全員宛てでも自分では受け取らない（自分の機械で起きたことなので）。
+        if (route == RouteBroadcast)
+        {
+            foreach (ulong clientId in _slotByClientId.Keys)
+            {
+                SendToClient(clientId, messageName, NetworkDelivery.Reliable, (ref FastBufferWriter writer) => writer.WriteBytesSafe(payload, payload.Length));
+            }
+
+            return;
+        }
+
+        RoutePayload(messageName, route, payload, NetworkManager.ServerClientId);
     }
 
     private void SendToServer(string messageName, NetworkDelivery delivery, WriteAction write)
@@ -1051,7 +1333,7 @@ public class NetworkSession : MonoBehaviour
 
     private void SendToClient(ulong clientId, string messageName, NetworkDelivery delivery, WriteAction write)
     {
-        var writer = new FastBufferWriter(256, Allocator.Temp);
+        var writer = new FastBufferWriter(256, Allocator.Temp, 8192);
         try
         {
             write(ref writer);
