@@ -12,6 +12,8 @@ GameObject:
   - component: {fileID: 1996437662053459021}
   - component: {fileID: 2312753194847670272}
   - component: {fileID: 4983546854642733969}
+  - component: {fileID: 6158204937716402583}
+  - component: {fileID: 8724915036271849362}
   m_Layer: 0
   m_Name: "\u30D6\u30E9\u30FC\u3068\u304B\u96C6\u4E2D\u7DDA\u306E\u30B9\u30AF\u30EA\u30D7\u30C8"
   m_TagString: Untagged
@@ -83,4 +85,75 @@ MonoBehaviour:
   _playDuration: 0.35
   _playEase: 9
   _stopDuration: 0.5
+  _stopEase: 4
+--- !u!114 &6158204937716402583
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5022553193465443193}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 28ea4d74a7a10b1489ad6d8a78ba6dc5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AT_Murayama.SpeedRingPostProcess.SpeedRingPostProcessEffect
+  _profile: {fileID: 0}
+  _conflictPolicy: 0
+  _masterStrength: 1
+  _attackDuration: 0.08
+  _releaseDuration: 0.28
+  _impactDuration: 0.18
+  _useUnscaledTime: 0
+  _accelConfig:
+    pattern: 8
+    vignetteColor: {r: 0.12, g: 0.94, b: 0.45, a: 0.36}
+    patternColor: {r: 0.22, g: 1.18, b: 0.62, a: 1}
+    accentColor: {r: 0.82, g: 1.38, b: 1.1, a: 1}
+    vignetteIntensity: 0.44
+    centerClearRadius: 0.62
+    edgeSoftness: 0.54
+    darkenEdge: 0.06
+    patternIntensity: 0.58
+    scrollSpeed: 1.5
+    flowDirection: 1
+    patternScale: 1
+    impactFlashIntensity: 0.46
+    peripheralDesaturation: 0
+    edgeDistortion: 0
+    contrastBoost: 0.1
+  _decelConfig:
+    pattern: 8
+    vignetteColor: {r: 0.94, g: 0.24, b: 0.36, a: 0.38}
+    patternColor: {r: 1.18, g: 0.34, b: 0.44, a: 1}
+    accentColor: {r: 1.38, g: 0.68, b: 0.62, a: 1}
+    vignetteIntensity: 0.48
+    centerClearRadius: 0.6
+    edgeSoftness: 0.54
+    darkenEdge: 0.1
+    patternIntensity: 0.56
+    scrollSpeed: 0.95
+    flowDirection: -1
+    patternScale: 1
+    impactFlashIntensity: 0.38
+    peripheralDesaturation: 0.1
+    edgeDistortion: 0
+    contrastBoost: 0
+--- !u!114 &8724915036271849362
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5022553193465443193}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 149aa00fe7dfaa442a1651f113b2bbdc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpeedLineEffect
+  _strengthProperty: _SpeedLineRingStrength
+  _boostStrength: 1
+  _playDuration: 0.25
+  _playEase: 9
+  _stopDuration: 0.4
   _stopEase: 4

@@ -622,6 +622,10 @@ PrefabInstance:
       propertyPath: m_Name
       value: CourseTunnel_Course
       objectReference: {fileID: 0}
+    - target: {fileID: 9126436885434174460, guid: 7c0e56c3bc044524d861a8eb336b9049, type: 3}
+      propertyPath: m_IsActive
+      value: 1
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -10412,6 +10416,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6426e727044fb3a4f90522aa1c98157c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RadialBlurEffect
+--- !u!114 &372469062 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 8724915036271849362, guid: 89f2a48b7f626f540b011e3108f54696, type: 3}
+  m_PrefabInstance: {fileID: 514846616}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 149aa00fe7dfaa442a1651f113b2bbdc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpeedLineEffect
 --- !u!114 &372681900 stripped
 MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 7579346307484195628, guid: c3e3d77412c90464c9aead516bf2e633, type: 3}
@@ -12312,6 +12327,18 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 1996437662053459021, guid: 89f2a48b7f626f540b011e3108f54696, type: 3}
+      propertyPath: m_Enabled
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1996437662053459021, guid: 89f2a48b7f626f540b011e3108f54696, type: 3}
+      propertyPath: speedLineStrength
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1996437662053459021, guid: 89f2a48b7f626f540b011e3108f54696, type: 3}
+      propertyPath: radialBlurStrength
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 5022553193465443193, guid: 89f2a48b7f626f540b011e3108f54696, type: 3}
       propertyPath: m_Name
       value: "\u30D6\u30E9\u30FC\u3068\u304B\u96C6\u4E2D\u7DDA\u306E\u30B9\u30AF\u30EA\u30D7\u30C8"
@@ -18288,6 +18315,10 @@ PrefabInstance:
     - target: {fileID: 2448198985265082805, guid: 3a4418e54d58ad145a298145c78696f1, type: 3}
       propertyPath: m_Name
       value: RaceHUD
+      objectReference: {fileID: 0}
+    - target: {fileID: 2448198985265082805, guid: 3a4418e54d58ad145a298145c78696f1, type: 3}
+      propertyPath: m_IsActive
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 3257446906048583606, guid: 3a4418e54d58ad145a298145c78696f1, type: 3}
       propertyPath: _boost
@@ -31193,6 +31224,17 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 62f5062da9a41cd4aad957eb2b422af7, type: 3}
+--- !u!114 &1770399910 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 6158204937716402583, guid: 89f2a48b7f626f540b011e3108f54696, type: 3}
+  m_PrefabInstance: {fileID: 514846616}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 28ea4d74a7a10b1489ad6d8a78ba6dc5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AT_Murayama.SpeedRingPostProcess.SpeedRingPostProcessEffect
 --- !u!1001 &1774187880
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -38574,8 +38616,12 @@ PrefabInstance:
       value: FrontShield
       objectReference: {fileID: 0}
     - target: {fileID: 775241823792952702, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: steeringTiltAngle
+      value: 10
+      objectReference: {fileID: 0}
+    - target: {fileID: 775241823792952702, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: _rotationSmoothTime
-      value: 0.25
+      value: 0.5
       objectReference: {fileID: 0}
     - target: {fileID: 775241823792952702, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: lookAheadBlendWeight
@@ -38592,7 +38638,15 @@ PrefabInstance:
     - target: {fileID: 927409305864383182, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: _speedLines
       value: 
-      objectReference: {fileID: 372469060}
+      objectReference: {fileID: 372469062}
+    - target: {fileID: 1201189194457164876, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 3.35
+      objectReference: {fileID: 0}
+    - target: {fileID: 1201189194457164876, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 1.7
+      objectReference: {fileID: 0}
     - target: {fileID: 1324316576405271903, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: m_Name
       value: BackShield
@@ -38636,7 +38690,15 @@ PrefabInstance:
     - target: {fileID: 2609314020934096965, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: _speedLines
       value: 
-      objectReference: {fileID: 372469060}
+      objectReference: {fileID: 372469062}
+    - target: {fileID: 2609314020934096965, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: _ringPostProcess
+      value: 
+      objectReference: {fileID: 1770399910}
+    - target: {fileID: 2609314020934096965, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: _fieldOfViewKickStrength
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 4209057477350365912, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: _radialBlur
       value: 
@@ -38653,6 +38715,10 @@ PrefabInstance:
       propertyPath: '_types.Array.data[0]'
       value: 
       objectReference: {fileID: 11400000, guid: 3d0ecdf56791221aacd929a221eb5922, type: 2}
+    - target: {fileID: 4573234749840560132, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: _boostFieldOfView
+      value: 110
+      objectReference: {fileID: 0}
     - target: {fileID: 4748799226068538865, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: _courseSpline
       value: 
@@ -38661,6 +38727,10 @@ PrefabInstance:
       propertyPath: m_LocalPosition.y
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 5936210506333287963, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: _raceManager
+      value: 
+      objectReference: {fileID: 1756386251}
     - target: {fileID: 5963809229936467385, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: m_IsTrigger
       value: 1

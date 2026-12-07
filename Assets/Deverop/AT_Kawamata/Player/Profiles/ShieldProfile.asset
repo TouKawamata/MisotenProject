@@ -12,5 +12,5 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4bb0631655f265a458219a25802ba7f4, type: 3}
   m_Name: ShieldProfile
   m_EditorClassIdentifier: Assembly-CSharp::ShieldProfile
-  _maxSpeedMultiplier: 0.95
-  _brokenDuration: 3
+  _maxSpeedMultiplier: 0.8
+  _brokenDuration: 1

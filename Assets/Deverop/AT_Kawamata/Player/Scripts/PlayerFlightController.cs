@@ -309,7 +309,9 @@ public class PlayerFlightController : MonoBehaviour
     {
         float stopStep = profile.LateralStopDeceleration * deltaTime;
         Vector2 correction = Vector2.ClampMagnitude(offsetToCenter * profile.CenterCorrectionGain, profile.MaxCorrectionSpeed);
-        Vector2 target = MoveInput * maxLateralSpeed + (1f - MoveInput.magnitude) * correction;
+        // 上下の入力だけVerticalSpeedScaleを掛けて、上下の移動を左右より弱められるようにする（中央への戻りの強さは元の入力の大きさで決める）。
+        Vector2 scaledInput = new Vector2(MoveInput.x, MoveInput.y * profile.VerticalSpeedScale);
+        Vector2 target = scaledInput * maxLateralSpeed + (1f - MoveInput.magnitude) * correction;
         float targetSpeed = target.magnitude;
 
         if (targetSpeed < 0.0001f)

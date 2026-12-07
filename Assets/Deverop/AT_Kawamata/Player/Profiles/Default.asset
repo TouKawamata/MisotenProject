@@ -16,14 +16,15 @@ MonoBehaviour:
   _velocityFollowDistance: 67.5
   _useInputFollowDistance: 1
   _inputHeadingFollowDistance: 0
-  _inputVelocityFollowDistance: 30
-  _inputFollowReturnDuration: 0.5
+  _inputVelocityFollowDistance: 60
+  _inputFollowReturnDuration: 1
   _inputFollowReturnEase: 4
   _moveDirectionMode: 1
   _fullSpeedInputMagnitude: 1
-  _lateralStopDeceleration: 200
-  _centerCorrectionGain: 0.5
-  _maxCorrectionSpeed: 20
+  _verticalSpeedScale: 0.5
+  _lateralStopDeceleration: 150
+  _centerCorrectionGain: 0
+  _maxCorrectionSpeed: 0
   _cameraPredictionTime: 0.5
   _lookAheadDistance: 30
   _lateralSpeedLimitRate: 0.25

@@ -26,16 +26,16 @@ Material:
     m_Ints: []
     m_Floats:
     - _BigLineAccent: 1
-    - _CenterRadius: 0.2
+    - _CenterRadius: 0.1
     - _FlowSpeed: 3.25
     - _FlowStyle: 0
     - _LengthRandomness: 0.8
     - _LineSoftness: 0.03
-    - _LineThickness: 0.3
+    - _LineThickness: 0.4
     - _MaxLength: 1
-    - _MaxLineCount: 8
+    - _MaxLineCount: 30
     - _MinLength: 0.25
-    - _SlotCount: 90
+    - _SlotCount: 150
     - _SpawnDensity: 0.09
     - _SpawnFlexibility: 0.45
     - _SpawnRadiusSpread: 0.22
