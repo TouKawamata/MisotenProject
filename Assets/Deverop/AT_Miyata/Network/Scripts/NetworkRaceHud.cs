@@ -31,7 +31,7 @@ public class NetworkRaceHud : MonoBehaviour
         }
         else if (!session.IsSlotConnected(remoteSlot))
         {
-            GUILayout.Label($"{NetworkSession.GetPlayerName(remoteSlot)} が切断しました");
+            GUILayout.Label($"{NetworkSession.GetPlayerName(remoteSlot)} はつながっていません");
         }
 
         DrawResults(session, localSlot);

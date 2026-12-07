@@ -4,14 +4,16 @@ using Unity.Collections;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 // オンライン対戦の接続と通信をまとめる窓口（シーンをまたいで残る。static Current）。
 // 構成：サーバー（描画しなくてよい。プレイヤーはいない）＋プレイヤー2人（Client）。
 // ・各プレイヤーのPCが自分のPlayerを計算し、位置・状態をサーバーへ送る。サーバーはもう1人へ中継する。
-// ・サーバーは、プレイヤーの番号（Slot。0か1）の割り当て、ゲームシーンの読み込みの指示、スタートの時刻の決定、ゴールの記録の確定を受け持つ。
+// ・サーバーは、プレイヤーの番号（Slot。0か1）の割り当て、スタートの時刻の決定、ゴールの記録の確定を受け持つ。
 // NetworkObjectは使わず、名前付きメッセージ（CustomMessagingManager）だけでやりとりする。
-// ゲームシーンは各Clientが自分で読み込む（NetworkManagerのシーン管理は使わない）。サーバーはロビーのシーンのまま待つ。
+// ゲームシーンへは、各プレイヤーがいつもの流れ（Entry → GameScene）で自分のタイミングで移る（サーバーは読み込みを指示しない。
+// NetworkManagerのシーン管理も使わない）。そろえるのはゲームシーンに入ってから：NetworkRaceStartGateが「準備完了」を送り、
+// 2人の準備完了がそろったらサーバーがスタートの時刻を送る（その時刻に画面が明けてスタートの演出）。
+// 演出が終わったら「演出の終わり」を送り、2人そろったらサーバーがカウントダウンの時刻を送る。サーバーはNetworkLobbyのシーンで待つ。
 // 段階2：プレイヤー同士のやりとり（体当たり・妨害弾・リング・一度きりの演出）は、送った人以外へ中身をそのまま中継する（サーバーは中身を見ない）。
 public class NetworkSession : MonoBehaviour
 {
@@ -23,13 +25,14 @@ public class NetworkSession : MonoBehaviour
     public const double FinishConfirmMargin = 0.3d;
 
     private const string SlotMessage = "MR.Slot";
-    private const string LoadMessage = "MR.Load";
+    private const string PlayersMessage = "MR.Players";
     private const string ReadyMessage = "MR.Ready";
     private const string StartMessage = "MR.Start";
+    private const string IntroDoneMessage = "MR.IntroDone";
+    private const string CountdownMessage = "MR.Countdown";
     private const string StateMessage = "MR.State";
     private const string FinishMessage = "MR.Finish";
     private const string ResultMessage = "MR.Result";
-    private const string LeftMessage = "MR.Left";
 
     // 段階2：プレイヤー同士のやりとり（C→S→もう1人のC）。
     private const string BoostHitMessage = "MR.BoostHit";
@@ -49,13 +52,10 @@ public class NetworkSession : MonoBehaviour
 
     private enum EServerPhase
     {
-        // 2人そろうのを待っている。
+        // 接続を受け付け、2人の準備完了（ゲームシーンでの配置が終わった）を待っている。
         Lobby,
 
-        // ゲームシーンを読み込ませて、2人の準備を待っている。
-        Loading,
-
-        // スタートの時刻を送った後。
+        // スタートの時刻を送った後。接続している全員の順位が確定したらLobbyに戻る。
         Racing,
     }
 
@@ -65,9 +65,15 @@ public class NetworkSession : MonoBehaviour
     // サーバー側：ClientのIDとSlotの対応。
     private readonly Dictionary<ulong, int> _slotByClientId = new Dictionary<ulong, int>();
     private readonly bool[] _isSlotReady = new bool[MaxPlayers];
+    private readonly bool[] _isSlotIntroDone = new bool[MaxPlayers];
     private EServerPhase _serverPhase = EServerPhase.Lobby;
-    private string _gameSceneName;
     private float _startDelay = 1f;
+
+    // 2人の演出の終わりがそろってから、カウントダウンを始めるまでの秒数（届くまでの遅れを吸収するため）。
+    private float _countdownDelay = 0.3f;
+
+    // Client側：つながるまでのログを出さない（NetworkConnectorが数秒ごとにやり直すため）。
+    private bool _isQuietUntilJoined;
 
     // 両方：ゴールの記録（Slotごと。まだならNaN）。タイムは本人のPCで測ったGOからの秒数（表示用）。
     private readonly float[] _finishTimes = new float[MaxPlayers];
@@ -96,6 +102,11 @@ public class NetworkSession : MonoBehaviour
 
     public bool HasRaceStartTime => !double.IsNaN(RaceStartServerTime);
 
+    // カウントダウンを始める時刻（サーバーの時間軸の秒）。まだ届いていなければNaN。
+    public double CountdownServerTime { get; private set; } = double.NaN;
+
+    public bool HasCountdownTime => !double.IsNaN(CountdownServerTime);
+
     // 画面に出す、今の状態の説明。
     public string StatusText { get; private set; } = "";
 
@@ -103,6 +114,9 @@ public class NetworkSession : MonoBehaviour
     public double ServerTime => _networkManager != null ? _networkManager.ServerTime.Time : 0d;
 
     public bool IsRunning => _networkManager != null && _networkManager.IsListening;
+
+    // Clientで、サーバーにつながってSlotを割り当てられた（オンラインのレースができる）。
+    public bool IsJoined => Role == ENetworkRole.Client && LocalSlot >= 0 && IsRunning;
 
     public int ConnectedPlayerCount => Role == ENetworkRole.Server ? _slotByClientId.Count : CountConnectedSlots();
 
@@ -124,11 +138,14 @@ public class NetworkSession : MonoBehaviour
 
     public event Action<int, ENetworkRacerEvent> RacerEventReceived;
 
-    // サーバーとして起動する。gameSceneNameは、2人そろったときに各Clientへ読み込ませるシーン。
-    public static NetworkSession StartServer(ushort port, string gameSceneName)
+    // サーバーとして起動する。サーバーは描画しないので、垂直同期に頼らずフレームレートの上限（frameRate）を決める
+    // （決めないと全速で回ってCPUを使い切る）。
+    public static NetworkSession StartServer(ushort port, int frameRate = 60)
     {
+        QualitySettings.vSyncCount = 0;
+        Application.targetFrameRate = frameRate;
+
         NetworkSession session = Create();
-        session._gameSceneName = gameSceneName;
         session.Role = ENetworkRole.Server;
         session._transport.SetConnectionData("0.0.0.0", port);
         session._networkManager.ConnectionApprovalCallback = session.ApproveConnection;
@@ -147,10 +164,12 @@ public class NetworkSession : MonoBehaviour
         return session;
     }
 
-    public static NetworkSession StartClient(string address, ushort port)
+    // isQuietUntilJoined：Slotを割り当てられるまでログを出さない（つながるまで何度もやり直すとき）。
+    public static NetworkSession StartClient(string address, ushort port, bool isQuietUntilJoined = false)
     {
         NetworkSession session = Create();
         session.Role = ENetworkRole.Client;
+        session._isQuietUntilJoined = isQuietUntilJoined;
         session._transport.SetConnectionData(address, port);
         session._networkManager.OnClientConnectedCallback += session.OnClientConnected;
         session._networkManager.OnClientDisconnectCallback += session.OnClientDisconnected;
@@ -178,10 +197,18 @@ public class NetworkSession : MonoBehaviour
         Destroy(gameObject);
     }
 
-    // スタートの時刻を受け取ってから、サーバーへ準備ができたことを知らせる（ゲームシーンの配置が終わった後に呼ぶ）。
+    // サーバーへ準備ができたことを知らせる（ゲームシーンの配置が終わった後に呼ぶ）。2人そろうとスタートの時刻が届く。
+    // 新しいレースの始まりなので、前のレースの記録・相手の状態は消す。
     public void SendReady()
     {
+        ResetRaceState();
         SendToServer(ReadyMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe((byte)0));
+    }
+
+    // スタートの演出が終わったことを知らせる。2人そろうとカウントダウンの時刻が届く。
+    public void SendIntroDone()
+    {
+        SendToServer(IntroDoneMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe((byte)0));
     }
 
     // 自分のPlayerの状態を送る（毎フレーム呼んでよい。届かなくても次で上書きされる）。
@@ -208,7 +235,8 @@ public class NetworkSession : MonoBehaviour
             flags |= FlagStunned;
         }
 
-        double time = ServerTime;
+        // 自分のPCの時計（位置を計算したフレームの時刻）。NetworkRacerSnapshot.SenderTimeを参照。
+        double time = Time.unscaledTimeAsDouble;
         int slot = LocalSlot;
         SendToServer(StateMessage, NetworkDelivery.UnreliableSequenced, (ref FastBufferWriter writer) =>
         {
@@ -369,8 +397,10 @@ public class NetworkSession : MonoBehaviour
     private void ResetRaceState()
     {
         RaceStartServerTime = double.NaN;
+        CountdownServerTime = double.NaN;
         for (int i = 0; i < MaxPlayers; i++)
         {
+            _isSlotIntroDone[i] = false;
             _finishTimes[i] = float.NaN;
             _finishServerTimes[i] = double.NaN;
             _confirmedRanks[i] = 0;
@@ -385,6 +415,7 @@ public class NetworkSession : MonoBehaviour
     {
         CustomMessagingManager messaging = _networkManager.CustomMessagingManager;
         messaging.RegisterNamedMessageHandler(ReadyMessage, OnServerReady);
+        messaging.RegisterNamedMessageHandler(IntroDoneMessage, OnServerIntroDone);
         messaging.RegisterNamedMessageHandler(StateMessage, OnServerState);
         messaging.RegisterNamedMessageHandler(FinishMessage, OnServerFinish);
         foreach (string messageName in RelayMessages)
@@ -430,14 +461,11 @@ public class NetworkSession : MonoBehaviour
         }
 
         _slotByClientId[clientId] = slot;
+        _isSlotReady[slot] = false;
         SendToClient(clientId, SlotMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(slot));
-        StatusText = $"プレイヤーを待っています {_slotByClientId.Count}/{MaxPlayers}";
+        BroadcastPlayers();
+        UpdateLobbyStatus();
         Log($"{GetPlayerName(slot)} が参加（Client {clientId}）。{StatusText}");
-
-        if (_slotByClientId.Count >= MaxPlayers)
-        {
-            StartLoading();
-        }
     }
 
     private void OnServerClientDisconnected(ulong clientId)
@@ -448,62 +476,138 @@ public class NetworkSession : MonoBehaviour
         }
 
         _slotByClientId.Remove(clientId);
+        _isSlotReady[slot] = false;
         Log($"{GetPlayerName(slot)} が切断（Client {clientId}）");
+        BroadcastPlayers();
 
         if (_slotByClientId.Count == 0)
         {
             // 全員いなくなったら、次の対戦を受け付ける。
             _serverPhase = EServerPhase.Lobby;
             ResetRaceState();
-            StatusText = $"プレイヤーを待っています 0/{MaxPlayers}";
-            return;
         }
 
         if (_serverPhase == EServerPhase.Lobby)
         {
-            StatusText = $"プレイヤーを待っています {_slotByClientId.Count}/{MaxPlayers}";
+            UpdateLobbyStatus();
             return;
         }
 
-        StatusText = $"{GetPlayerName(slot)} が切断しました。残りのプレイヤーが抜けると次の対戦を受け付けます";
-        SendToAllClients(LeftMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(slot));
+        StatusText = $"{GetPlayerName(slot)} が切断しました。残りのプレイヤーがゴールするか抜けると、次の対戦を受け付けます";
+        SendCountdownIfAllIntroDone();
+        ReturnToLobbyIfAllConfirmed();
     }
 
-    private void StartLoading()
-    {
-        _serverPhase = EServerPhase.Loading;
-        ResetRaceState();
-        string sceneName = _gameSceneName;
-        SendToAllClients(LoadMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(sceneName));
-        StatusText = "ゲームシーンを読み込んでいます";
-        Log($"2人そろったので、{sceneName} を読み込ませます");
-    }
-
+    // 準備完了（ゲームシーンで配置が終わった）。2人そろったらスタートの時刻を送る。
     private void OnServerReady(ulong senderClientId, FastBufferReader reader)
     {
-        if (_serverPhase != EServerPhase.Loading || !_slotByClientId.TryGetValue(senderClientId, out int slot))
+        if (!_slotByClientId.TryGetValue(senderClientId, out int slot))
         {
             return;
+        }
+
+        if (_serverPhase == EServerPhase.Racing)
+        {
+            // 前のレースの途中で抜けて（タイトルへ戻るなど）、次のレースに入ってきた。前のレースは終わりにする。
+            Debug.LogWarning($"NetworkSession: {GetPlayerName(slot)} がレースの途中で次のレースの準備をしたため、前のレースを終わりにします");
+            _serverPhase = EServerPhase.Lobby;
         }
 
         _isSlotReady[slot] = true;
         Log($"{GetPlayerName(slot)} の準備ができました");
+        UpdateLobbyStatus();
 
-        for (int i = 0; i < MaxPlayers; i++)
+        if (_slotByClientId.Count < MaxPlayers)
         {
-            if (!_isSlotReady[i])
+            return;
+        }
+
+        foreach (int connectedSlot in _slotByClientId.Values)
+        {
+            if (!_isSlotReady[connectedSlot])
             {
                 return;
             }
         }
 
-        // 2人とも準備ができたら、少し先の時刻を同時に始める時刻として送る（届くまでの遅れを吸収するため）。
+        StartRace();
+    }
+
+    // 2人とも準備ができたら、少し先の時刻を同時に始める時刻として送る（届くまでの遅れを吸収するため）。
+    private void StartRace()
+    {
+        ResetRaceState();
         double startTime = ServerTime + _startDelay;
         RaceStartServerTime = startTime;
         _serverPhase = EServerPhase.Racing;
         SendToAllClients(StartMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(startTime));
         StatusText = "レース中";
         Log($"スタートの時刻を送りました（{startTime:F2}）");
+    }
+
+    // スタートの演出が終わった。接続している全員がそろったら、カウントダウンの時刻を送る。
+    private void OnServerIntroDone(ulong senderClientId, FastBufferReader reader)
+    {
+        if (_serverPhase != EServerPhase.Racing || !_slotByClientId.TryGetValue(senderClientId, out int slot))
+        {
+            return;
+        }
+
+        _isSlotIntroDone[slot] = true;
+        Log($"{GetPlayerName(slot)} のスタートの演出が終わりました");
+        SendCountdownIfAllIntroDone();
+    }
+
+    private void SendCountdownIfAllIntroDone()
+    {
+        if (_serverPhase != EServerPhase.Racing || HasCountdownTime || _slotByClientId.Count == 0)
+        {
+            return;
+        }
+
+        foreach (int slot in _slotByClientId.Values)
+        {
+            if (!_isSlotIntroDone[slot])
+            {
+                return;
+            }
+        }
+
+        double countdownTime = ServerTime + _countdownDelay;
+        CountdownServerTime = countdownTime;
+        SendToAllClients(CountdownMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(countdownTime));
+        Log($"カウントダウンの時刻を送りました（{countdownTime:F2}）");
+    }
+
+    private void UpdateLobbyStatus()
+    {
+        if (_serverPhase != EServerPhase.Lobby)
+        {
+            return;
+        }
+
+        int readyCount = 0;
+        foreach (int slot in _slotByClientId.Values)
+        {
+            if (_isSlotReady[slot])
+            {
+                readyCount++;
+            }
+        }
+
+        StatusText = $"プレイヤーを待っています：参加 {_slotByClientId.Count}/{MaxPlayers}、ゲームシーンで準備完了 {readyCount}/{MaxPlayers}";
+    }
+
+    // 接続しているプレイヤー（Slotのビット）を全員へ知らせる。Clientは、相手がいるか・抜けたかをこれで知る。
+    private void BroadcastPlayers()
+    {
+        byte mask = 0;
+        foreach (int slot in _slotByClientId.Values)
+        {
+            mask |= (byte)(1 << slot);
+        }
+
+        SendToAllClients(PlayersMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(mask));
     }
 
     // 送り主のSlotはサーバーが持っている対応で決める（送られてきたSlotは使わない）。もう1人へそのまま中継する。
@@ -568,7 +672,7 @@ public class NetworkSession : MonoBehaviour
 
         reader.ReadValueSafe(out double finishServerTime);
         reader.ReadValueSafe(out float finishTime);
-        if (!double.IsNaN(_finishServerTimes[slot]))
+        if (_serverPhase != EServerPhase.Racing || !double.IsNaN(_finishServerTimes[slot]))
         {
             return;
         }
@@ -635,6 +739,29 @@ public class NetworkSession : MonoBehaviour
             BroadcastResults();
             ResultsChanged?.Invoke();
         }
+
+        ReturnToLobbyIfAllConfirmed();
+    }
+
+    // 接続している全員の順位が確定したら、次のレースの準備完了を受け付ける（記録は次のレースが始まるまで残す）。
+    private void ReturnToLobbyIfAllConfirmed()
+    {
+        if (_serverPhase != EServerPhase.Racing || _slotByClientId.Count == 0)
+        {
+            return;
+        }
+
+        foreach (int slot in _slotByClientId.Values)
+        {
+            if (_confirmedRanks[slot] == 0)
+            {
+                return;
+            }
+        }
+
+        _serverPhase = EServerPhase.Lobby;
+        UpdateLobbyStatus();
+        Log("全員の順位が確定したので、次のレースを受け付けます");
     }
 
     private void BroadcastResults()
@@ -673,11 +800,11 @@ public class NetworkSession : MonoBehaviour
     {
         CustomMessagingManager messaging = _networkManager.CustomMessagingManager;
         messaging.RegisterNamedMessageHandler(SlotMessage, OnClientSlot);
-        messaging.RegisterNamedMessageHandler(LoadMessage, OnClientLoad);
+        messaging.RegisterNamedMessageHandler(PlayersMessage, OnClientPlayers);
         messaging.RegisterNamedMessageHandler(StartMessage, OnClientStart);
+        messaging.RegisterNamedMessageHandler(CountdownMessage, OnClientCountdown);
         messaging.RegisterNamedMessageHandler(StateMessage, OnClientState);
         messaging.RegisterNamedMessageHandler(ResultMessage, OnClientResult);
-        messaging.RegisterNamedMessageHandler(LeftMessage, OnClientLeft);
         messaging.RegisterNamedMessageHandler(BoostHitMessage, OnClientBoostHit);
         messaging.RegisterNamedMessageHandler(JammerFireMessage, OnClientJammerFire);
         messaging.RegisterNamedMessageHandler(JammerResultMessage, OnClientJammerResult);
@@ -717,29 +844,34 @@ public class NetworkSession : MonoBehaviour
         reader.ReadValueSafe(out int slot);
         LocalSlot = slot;
         _isSlotConnected[slot] = true;
-        StatusText = $"{GetPlayerName(slot)} として参加しました。もう1人を待っています";
+        StatusText = $"{GetPlayerName(slot)} として参加しました";
         Log(StatusText);
     }
 
-    private void OnClientLoad(ulong senderClientId, FastBufferReader reader)
+    // 接続しているプレイヤー（Slotのビット）。前は接続していて、今はいないSlotは「抜けた」。
+    private void OnClientPlayers(ulong senderClientId, FastBufferReader reader)
     {
-        reader.ReadValueSafe(out string sceneName);
-        ResetRaceState();
-        for (int i = 0; i < MaxPlayers; i++)
+        reader.ReadValueSafe(out byte mask);
+        for (int slot = 0; slot < MaxPlayers; slot++)
         {
-            _isSlotConnected[i] = true;
-        }
+            bool isConnected = (mask & (1 << slot)) != 0;
+            bool wasConnected = _isSlotConnected[slot];
+            _isSlotConnected[slot] = isConnected;
+            if (slot == LocalSlot || isConnected == wasConnected)
+            {
+                continue;
+            }
 
-        if (!Application.CanStreamedLevelBeLoaded(sceneName))
-        {
-            Debug.LogError($"NetworkSession: シーン '{sceneName}' がBuild ProfilesのScene Listにありません（Tools > Network > Create Network Scenes で追加されます）");
-            return;
+            if (isConnected)
+            {
+                Log($"{GetPlayerName(slot)} が参加しました");
+            }
+            else
+            {
+                Log($"{GetPlayerName(slot)} が切断しました");
+                PlayerLeft?.Invoke(slot);
+            }
         }
-
-        StatusText = "レース";
-        Log($"{sceneName} を読み込みます");
-        Time.timeScale = 1f;
-        SceneManager.LoadScene(sceneName);
     }
 
     private void OnClientStart(ulong senderClientId, FastBufferReader reader)
@@ -747,6 +879,13 @@ public class NetworkSession : MonoBehaviour
         reader.ReadValueSafe(out double startTime);
         RaceStartServerTime = startTime;
         Log($"スタートの時刻を受け取りました（{startTime:F2}、今 {ServerTime:F2}）");
+    }
+
+    private void OnClientCountdown(ulong senderClientId, FastBufferReader reader)
+    {
+        reader.ReadValueSafe(out double countdownTime);
+        CountdownServerTime = countdownTime;
+        Log($"カウントダウンの時刻を受け取りました（{countdownTime:F2}、今 {ServerTime:F2}）");
     }
 
     private void OnClientState(ulong senderClientId, FastBufferReader reader)
@@ -760,7 +899,7 @@ public class NetworkSession : MonoBehaviour
         List<NetworkRacerSnapshot> list = _snapshots[slot];
 
         // 順番が入れ替わって届いた古いものは捨てる。
-        if (list.Count > 0 && time <= list[list.Count - 1].ServerTime)
+        if (list.Count > 0 && time <= list[list.Count - 1].SenderTime)
         {
             return;
         }
@@ -772,7 +911,8 @@ public class NetworkSession : MonoBehaviour
 
         list.Add(new NetworkRacerSnapshot
         {
-            ServerTime = time,
+            SenderTime = time,
+            ReceivedTime = Time.unscaledTimeAsDouble,
             Position = position,
             Rotation = rotation,
             Velocity = velocity,
@@ -799,19 +939,6 @@ public class NetworkSession : MonoBehaviour
         }
 
         ResultsChanged?.Invoke();
-    }
-
-    private void OnClientLeft(ulong senderClientId, FastBufferReader reader)
-    {
-        reader.ReadValueSafe(out int slot);
-        if (slot < 0 || slot >= MaxPlayers)
-        {
-            return;
-        }
-
-        _isSlotConnected[slot] = false;
-        Log($"{GetPlayerName(slot)} が切断しました");
-        PlayerLeft?.Invoke(slot);
     }
 
     // 以下は段階2のやりとり。先頭はサーバーが付けた送り主のSlot。
@@ -946,6 +1073,11 @@ public class NetworkSession : MonoBehaviour
 
     private void Log(string message)
     {
+        if (_isQuietUntilJoined && LocalSlot < 0)
+        {
+            return;
+        }
+
         Debug.Log($"NetworkSession: {message}");
     }
 }

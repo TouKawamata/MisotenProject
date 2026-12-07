@@ -6,6 +6,7 @@ using AT_Murayama.PlayerAnimation;
 using UnityEngine;
 
 // オンライン対戦の相手のプレイヤー（IRacer）。自分では計算せず、NetworkSessionに届いた相手の状態から位置を出すだけ。
+// シーンには置かず、オンラインのときだけNetworkRaceBootstrapperが実行時に作る（Create）。
 // RaceManagerのCPUの欄に入れて参加させる（NetworkRaceBootstrapperが差し替える）ので、順位・ミニマップなどは今の仕組みのまま相手も対象になる。
 // 見た目は、Visual Prefab（CPURacer.prefabなど）を子に作り、計算の部品を外して使う。
 // 残すもの：アニメーション、ブーストの炎・shild_01の見た目・スタンの電流（届いた状態で直接動かす）、体のCollider、shild_01の当たり判定。
@@ -13,8 +14,14 @@ using UnityEngine;
 //   相手がブースト中の間だけ出す。相手（このRemoteRacer）にだけ付くので、自分のPlayerには出ない。
 //
 // 位置（段階2）：届いた状態を遅らせて表示すると、60m/sで6～8m後ろに見えて接触・体当たりが画面と合わないので、
-//   最新の状態から速度で「今いるはずの位置」を予測して表示する。予測が外れた分は、新しい状態が届いたときになめらかに寄せる。
-//   Display Delayを0より大きくすると、段階1の「遅らせて補間する」表示に戻る。
+//   最新の状態から速度で「今いるはずの位置」を予測して表示する。Display Delayを0より大きくすると、段階1の「遅らせて補間する」表示に戻る。
+//   ・時間軸：送った側のPCの時計（SenderTime）を、2台の時計のずれ（届いた時刻との差の一番小さい値）で自分の時計に直す。
+//     届くたびの通信の遅れの揺れは入らない（一番小さい値は、たまたま速く届いたときの値なので安定する）。
+//   ・速度：届いた位置の差から出す（押し出し・壁・接触の補正も入った実際の動き。相手の時間がヒットストップで止まれば0になる）。
+//   ・新しい状態が届いて予測が変わったら、「届く前の予測」と「届いた後の予測」を同じ時刻で比べ、その差だけをなめらかに寄せる。
+//     （2026-12-07：前は「前のフレームの表示位置」と比べていたため、1フレーム分の移動（60m/sで約1m）を外れとみなし、
+//       届くたびに後ろへ引き戻されてカクついていた）
+//   ・向き：届く間隔（1秒30回）で段々に回らないよう、届いた向きへ少しずつ回す。
 //
 // 相手との接触（段階2）：既存のレーサーと同じ受け口を持つ「代役」になり、既存のコードからは普通のレーサーに見えるようにする。
 // ・通常の接触（IRacerContactBody）：RacerContactResolverが自分のPlayerとの食い込みを押し戻す。直すのは自分のPlayerの分だけ
@@ -46,6 +53,12 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
     [Tooltip("予測の外れがこの距離（m）より大きければ、寄せずにすぐ合わせる（置き直したときなど）")]
     [SerializeField] private float _snapDistance = 10f;
 
+    [Tooltip("向きを、届いた向きへ寄せる速さ（秒。この秒数で約63%回す）。0なら届いた向きをそのまま使う")]
+    [SerializeField] private float _rotationSmoothTime = 0.05f;
+
+    [Tooltip("2台の時計のずれの見積もりを、1秒あたりこの秒数まで大きくしてよい（通信の遅れが増えたときに追いつくため）。小さいほど揺れに強い")]
+    [SerializeField] private float _clockOffsetRiseRate = 0.01f;
+
     [Header("ブーストの演出")]
     [Tooltip("相手がブースト中に出す演出（TackleEffect.prefab）。未設定なら、Visual PrefabのCpuBoostTackleEffectと同じものを使う")]
     [SerializeField] private TackleEffect _boostEffectPrefab;
@@ -63,8 +76,20 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
 
     // 予測の外れをなめらかに寄せるための、表示の位置と予測の位置の差。
     private Vector3 _correctionOffset;
-    private double _lastSnapshotTime = double.NaN;
     private bool _hasDisplayed;
+
+    // 予測のもとにしている状態（最新の状態と、位置の差から出した速度）。
+    private bool _hasModel;
+    private Vector3 _modelPosition;
+    private Vector3 _modelVelocity;
+    private double _modelSenderTime;
+
+    // 処理済みの一番新しい状態の、送った側の時刻。
+    private double _lastProcessedSenderTime = double.NegativeInfinity;
+
+    // 2台の時計のずれ：自分の時計 ＝ 送った側の時計 ＋ これ（通信の遅れも含む）。まだ分からなければNaN。
+    private double _clockOffset = double.NaN;
+    private double _clockOffsetUpdatedAt;
 
     // ブーストの体当たり：当てられた側の判定をまねるための、自分のPCでの時刻（Time.time）。
     private BoostHitProfile _boostHitProfile;
@@ -110,6 +135,17 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
     // 状態が届くまで・ブースト中は、通常の接触を処理しない（自分のPlayerと同じ決まり）。
     public bool IgnoresContact => !_hasReceived || _current.IsBoosting;
 
+    // 実行時に作る（NetworkRaceBootstrapperが、オンラインのときだけ）。見た目はAwakeで作るので、止めた状態で設定してから動かす。
+    public static RemoteRacer Create(GameObject visualPrefab)
+    {
+        var gameObject = new GameObject("RemotePlayer");
+        gameObject.SetActive(false);
+        RemoteRacer racer = gameObject.AddComponent<RemoteRacer>();
+        racer._visualPrefab = visualPrefab;
+        gameObject.SetActive(true);
+        return racer;
+    }
+
     // 相手のSlot。NetworkRaceBootstrapperが設定する。
     public void SetSlot(int slot)
     {
@@ -129,6 +165,7 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
         _current = new NetworkRacerSnapshot { Position = position, Rotation = rotation };
         _correctionOffset = Vector3.zero;
         _hasDisplayed = false;
+        _hasModel = false;
         _invincibleUntil = 0f;
         _bounceUntil = 0f;
     }
@@ -187,78 +224,162 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
             Log("相手の状態が届き始めました");
         }
 
-        NetworkRacerSnapshot target = _displayDelay > 0f
-            ? Sample(snapshots, session.ServerTime - _displayDelay)
-            : Predict(snapshots[snapshots.Count - 1], session.ServerTime);
+        double now = Time.unscaledTimeAsDouble;
+        bool hadModel = _hasModel;
+        Vector3 positionBefore = hadModel ? PredictPosition(now) : Vector3.zero;
+        bool isChanged = ProcessNewSnapshots(snapshots);
 
-        UpdateCorrection(snapshots[snapshots.Count - 1].ServerTime, target.Position);
-        _current = target;
-        transform.SetPositionAndRotation(target.Position + _correctionOffset, target.Rotation);
+        NetworkRacerSnapshot latest = snapshots[snapshots.Count - 1];
+        Vector3 position;
+        Quaternion rotation;
+        if (_displayDelay > 0f)
+        {
+            NetworkRacerSnapshot sampled = Sample(snapshots, now - _clockOffset - _displayDelay);
+            position = sampled.Position;
+            rotation = sampled.Rotation;
+            _correctionOffset = Vector3.zero;
+        }
+        else
+        {
+            position = PredictPosition(now);
+            rotation = latest.Rotation;
+            UpdateCorrection(isChanged && hadModel, positionBefore - position);
+            position += _correctionOffset;
+        }
+
+        if (_hasDisplayed && _rotationSmoothTime > 0f)
+        {
+            rotation = Quaternion.Slerp(transform.rotation, rotation, 1f - Mathf.Exp(-Time.unscaledDeltaTime / _rotationSmoothTime));
+        }
+
+        _current = latest;
+        _current.Velocity = _modelVelocity;
+        transform.SetPositionAndRotation(position, rotation);
         _hasDisplayed = true;
 
         UpdateStunMirror();
         ApplyPresentation(force: false);
     }
 
-    // 最新の状態から、その速度で今の時刻まで先へ動かす（最大 Max Prediction Time）。
-    private NetworkRacerSnapshot Predict(NetworkRacerSnapshot latest, double now)
+    // まだ処理していない状態を読み、時計のずれと、予測のもと（最新の位置・速度）を更新する。新しい状態があればtrue。
+    private bool ProcessNewSnapshots(IReadOnlyList<NetworkRacerSnapshot> snapshots)
     {
-        double ahead = Math.Min(Math.Max(0d, now - latest.ServerTime), _maxPredictionTime);
-        NetworkRacerSnapshot result = latest;
-        result.Position = latest.Position + latest.Velocity * (float)ahead;
-        return result;
+        int count = snapshots.Count;
+        NetworkRacerSnapshot latest = snapshots[count - 1];
+        if (latest.SenderTime <= _lastProcessedSenderTime && _hasModel)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (snapshots[i].SenderTime > _lastProcessedSenderTime)
+            {
+                UpdateClockOffset(snapshots[i]);
+            }
+        }
+
+        _lastProcessedSenderTime = latest.SenderTime;
+        _modelPosition = latest.Position;
+        _modelSenderTime = latest.SenderTime;
+        _modelVelocity = EstimateVelocity(snapshots);
+        _hasModel = true;
+        return true;
     }
 
-    // 新しい状態が届いて予測が変わったら、今の表示の位置との差を覚えておき、少しずつ0へ寄せる。
-    private void UpdateCorrection(double latestTime, Vector3 targetPosition)
+    // 届いた時刻との差の一番小さい値を、時計のずれとする。大きくなる方へは、少しずつしか動かさない（揺れを入れないため）。
+    private void UpdateClockOffset(NetworkRacerSnapshot snapshot)
     {
-        if (latestTime != _lastSnapshotTime)
+        double sample = snapshot.ReceivedTime - snapshot.SenderTime;
+        if (double.IsNaN(_clockOffset))
         {
-            _lastSnapshotTime = latestTime;
-            if (_hasDisplayed)
+            _clockOffset = sample;
+        }
+        else
+        {
+            double elapsed = Math.Max(0d, snapshot.ReceivedTime - _clockOffsetUpdatedAt);
+            _clockOffset = Math.Min(sample, _clockOffset + elapsed * _clockOffsetRiseRate);
+        }
+
+        _clockOffsetUpdatedAt = snapshot.ReceivedTime;
+    }
+
+    // 最新の2つの位置の差から速度を出す。間隔がおかしい（状態が1つだけ・途切れていた）ときは、送られてきた速度を使う。
+    private static Vector3 EstimateVelocity(IReadOnlyList<NetworkRacerSnapshot> snapshots)
+    {
+        int count = snapshots.Count;
+        NetworkRacerSnapshot latest = snapshots[count - 1];
+        if (count < 2)
+        {
+            return latest.Velocity;
+        }
+
+        NetworkRacerSnapshot previous = snapshots[count - 2];
+        double interval = latest.SenderTime - previous.SenderTime;
+        if (interval < 0.005d || interval > 0.25d)
+        {
+            return latest.Velocity;
+        }
+
+        return (latest.Position - previous.Position) / (float)interval;
+    }
+
+    // 予測のもとから、今（自分の時計）まで先へ動かした位置（最大 Max Prediction Time）。
+    private Vector3 PredictPosition(double now)
+    {
+        double ahead = Math.Min(Math.Max(0d, now - _clockOffset - _modelSenderTime), _maxPredictionTime);
+        return _modelPosition + _modelVelocity * (float)ahead;
+    }
+
+    // jump：新しい状態で予測が跳んだ量（届く前の予測 − 届いた後の予測。同じ時刻で比べる）。その分を表示に残し、少しずつ0へ寄せる。
+    private void UpdateCorrection(bool isChanged, Vector3 jump)
+    {
+        if (isChanged && _hasDisplayed)
+        {
+            _correctionOffset += jump;
+            if (_correctionOffset.sqrMagnitude > _snapDistance * _snapDistance)
             {
-                _correctionOffset = transform.position - targetPosition;
-                if (_correctionOffset.sqrMagnitude > _snapDistance * _snapDistance)
-                {
-                    _correctionOffset = Vector3.zero;
-                }
+                _correctionOffset = Vector3.zero;
             }
         }
 
         _correctionOffset = _correctionSmoothTime > 0f
-            ? _correctionOffset * Mathf.Exp(-Time.deltaTime / _correctionSmoothTime)
+            ? _correctionOffset * Mathf.Exp(-Time.unscaledDeltaTime / _correctionSmoothTime)
             : Vector3.zero;
     }
 
-    // renderTimeの前後の2つの間を補間する。renderTimeが最新より先なら、最新の速度で少しだけ先へ動かす。
+    // renderTime（送った側の時計）の前後の2つの間を補間する。最新より先なら、送られてきた速度で少しだけ先へ動かす。
     private NetworkRacerSnapshot Sample(IReadOnlyList<NetworkRacerSnapshot> snapshots, double renderTime)
     {
         int count = snapshots.Count;
-        if (count == 1 || renderTime <= snapshots[0].ServerTime)
+        if (renderTime <= snapshots[0].SenderTime)
         {
-            return count == 1 ? Predict(snapshots[0], renderTime) : snapshots[0];
+            return snapshots[0];
         }
 
         for (int i = count - 1; i > 0; i--)
         {
             NetworkRacerSnapshot older = snapshots[i - 1];
             NetworkRacerSnapshot newer = snapshots[i];
-            if (renderTime < older.ServerTime)
+            if (renderTime < older.SenderTime)
             {
                 continue;
             }
 
-            if (renderTime <= newer.ServerTime)
+            if (renderTime <= newer.SenderTime)
             {
-                float t = (float)((renderTime - older.ServerTime) / (newer.ServerTime - older.ServerTime));
+                float t = (float)((renderTime - older.SenderTime) / (newer.SenderTime - older.SenderTime));
                 return Lerp(older, newer, t);
             }
 
-            // 最新より先：途切れている間だけ先へ動かす。
-            return Predict(newer, renderTime);
+            break;
         }
 
-        return snapshots[count - 1];
+        // 最新より先：途切れている間だけ先へ動かす。
+        NetworkRacerSnapshot latest = snapshots[count - 1];
+        double ahead = Math.Min(renderTime - latest.SenderTime, _maxPredictionTime);
+        latest.Position += latest.Velocity * (float)ahead;
+        return latest;
     }
 
     // ボタンの状態は新しい方を使う。

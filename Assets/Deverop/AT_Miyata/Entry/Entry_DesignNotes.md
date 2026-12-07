@@ -134,6 +134,7 @@ Canvas は Screen Space - Overlay。そのため VFX Graph や ParticleSystem �
 | K／C | `ScreenTransition.Cover()`／`ScreenTransition.ResetTransition()` |
 
 ## 現状と残っていること
+- 2026-12-07：オンライン対戦用に ScreenTransition へ `FindBeforeReveal()`・`HoldReveal()`・`ReleaseReveal()` を追加（止めている間は真っ黒のまま。呼ばなければ今までどおり）。使い方は `Network/Network_DesignNotes.md`。コンパイルは確認済み。Unity での確認はまだ。
 - 2026-11-25：キーボード入力を EntryTestInput に集めた（EntryTrackingFlow の `_allowKeyboard`・キーボードの合図、EntryTransitionController の `_allowResetKey`、ScreenTransition の `_allowKeyboard` は廃止）。コンパイルは確認済み。Unity での確認はまだ。
 - 2026-11-25：画面トランジションの見た目はユーザーが OK。遷移演出の delay2 で画面トランジションを始め、覆い切ったらシーンを移るようにつないだ。シーンの読み込みを ScreenTransition に統一。コンパイルは確認済み。Unity での確認はまだ。
 - 2026-11-25：画面トランジション（ScreenTransition.cs ＋ ScreenTransition.shader）を追加。C# のコンパイルは確認済み。シェーダーと見た目は Unity での確認がまだ。EntryTrackingFlow へのつなぎ込みはこれから。

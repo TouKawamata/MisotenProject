@@ -240,7 +240,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: fe742692acfd99d499a2634a47a8e557, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::NetworkLobby
-  _gameSceneName: NetworkGameScene
+  _gameSceneName: GameScene
   _defaultAddress: 127.0.0.1
   _port: 7777
   _serverFrameRate: 60

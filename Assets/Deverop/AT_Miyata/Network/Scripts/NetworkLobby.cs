@@ -1,17 +1,16 @@
-using System;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
-// オンライン対戦の仮のロビー画面（ロビーのシーンに置く）。サーバーとして起動するか、IPアドレスを入れて参加する。
-// 2人そろうと、サーバーの指示で各プレイヤーがゲームシーン（_gameSceneName）を読み込む。サーバーはこのシーンのまま待つ。
-// 起動オプション（ビルドしたexeで使う）：
-//   -server            サーバーとして起動する（-batchmode -nographics と合わせると、画面を出さずに動く）
-//   -connect <IP>      そのサーバーへ参加する
-//   -port <番号>       ポート番号（省略時は7777）
-// 表示はOnGUI（仮）。本番の見た目はUIを作るときに差し替える。
+// オンライン対戦のロビー画面（仮。NetworkLobbyのシーンに置く）。2つの使い方がある：
+// ・サーバーの待ち場所：NetworkConnectorがサーバーになった機械をこのシーンへ移す。接続の状態を出すだけ。
+// ・デバッグ用：このシーンを直接再生して、手でサーバーとして起動したり、IPアドレスを入れて参加したりする。
+//   参加した後は「ゲームシーンへ」で Game Scene を読み込む（ふだんはEntry → GameSceneの流れで移る。サーバーは読み込みを指示しない）。
+// 起動オプション：NetworkCommandLine を参照（-server / -connect <IP> / -port <番号>）。
+// 表示はOnGUI（仮）。
 public class NetworkLobby : MonoBehaviour
 {
-    [Tooltip("2人そろったときに読み込ませるゲームシーンの名前。Build ProfilesのScene Listに入っている必要がある")]
-    [SerializeField] private string _gameSceneName = "NetworkGameScene";
+    [Tooltip("デバッグ用：参加した後に「ゲームシーンへ」で読み込むシーンの名前。Build ProfilesのScene Listに入っている必要がある")]
+    [SerializeField] private string _gameSceneName = "GameScene";
 
     [Tooltip("参加するときの、サーバーのIPアドレスの初期値")]
     [SerializeField] private string _defaultAddress = "127.0.0.1";
@@ -32,7 +31,7 @@ public class NetworkLobby : MonoBehaviour
     private void Start()
     {
         _address = _defaultAddress;
-        _port = ReadPortArgument(_port);
+        _port = NetworkCommandLine.ReadPort(_port);
         _portText = _port.ToString();
 
         // ゲームシーンから戻ってきたときなど、すでに接続しているなら何もしない。
@@ -41,13 +40,13 @@ public class NetworkLobby : MonoBehaviour
             return;
         }
 
-        if (HasArgument("-server"))
+        if (NetworkCommandLine.IsServer)
         {
             StartServer();
             return;
         }
 
-        string connectAddress = GetArgumentValue("-connect");
+        string connectAddress = NetworkCommandLine.ConnectAddress;
         if (!string.IsNullOrEmpty(connectAddress))
         {
             _address = connectAddress;
@@ -57,10 +56,7 @@ public class NetworkLobby : MonoBehaviour
 
     private void StartServer()
     {
-        // サーバーは描画しないので、垂直同期に頼らずフレームレートの上限を決める。
-        QualitySettings.vSyncCount = 0;
-        Application.targetFrameRate = _serverFrameRate;
-        NetworkSession.StartServer(_port, _gameSceneName);
+        NetworkSession.StartServer(_port, _serverFrameRate);
     }
 
     private void OnGUI()
@@ -80,6 +76,11 @@ public class NetworkLobby : MonoBehaviour
         {
             GUILayout.Label(session.Role == ENetworkRole.Server ? "サーバー" : "プレイヤー");
             GUILayout.Label(session.StatusText);
+            if (session.IsJoined && GUILayout.Button("ゲームシーンへ"))
+            {
+                LoadGameScene();
+            }
+
             if (GUILayout.Button("切断する"))
             {
                 session.Shutdown();
@@ -121,6 +122,18 @@ public class NetworkLobby : MonoBehaviour
         }
     }
 
+    private void LoadGameScene()
+    {
+        if (!Application.CanStreamedLevelBeLoaded(_gameSceneName))
+        {
+            Debug.LogError($"NetworkLobby: シーン '{_gameSceneName}' がBuild ProfilesのScene Listにありません", this);
+            return;
+        }
+
+        Time.timeScale = 1f;
+        SceneManager.LoadScene(_gameSceneName);
+    }
+
     private bool TryParsePort(out ushort port)
     {
         if (ushort.TryParse(_portText, out port))
@@ -130,23 +143,5 @@ public class NetworkLobby : MonoBehaviour
 
         Debug.LogError($"NetworkLobby: ポート番号 '{_portText}' が正しくありません", this);
         return false;
-    }
-
-    private static ushort ReadPortArgument(ushort defaultPort)
-    {
-        string value = GetArgumentValue("-port");
-        return ushort.TryParse(value, out ushort port) ? port : defaultPort;
-    }
-
-    private static bool HasArgument(string name)
-    {
-        return Array.IndexOf(Environment.GetCommandLineArgs(), name) >= 0;
-    }
-
-    private static string GetArgumentValue(string name)
-    {
-        string[] args = Environment.GetCommandLineArgs();
-        int index = Array.IndexOf(args, name);
-        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
     }
 }

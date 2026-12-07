@@ -23,9 +23,6 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Deverop/AT_Miyata/Network/Scenes/NetworkLobby.unity
     guid: c636f6c70d4684e45a40dd2726276937
-  - enabled: 1
-    path: Assets/Deverop/AT_Miyata/Network/Scenes/NetworkGameScene.unity
-    guid: cd69fe1bf7e4144409957eab76805d77
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

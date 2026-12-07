@@ -141,6 +141,25 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
         _cpuRacers = otherRacers;
     }
 
+    // オンライン対戦用（AT_Miyata/Network の NetworkRaceBootstrapper が、シーンの物を自分で探すために読む）。
+    public PlayerManager PlayerManager => _playerManager;
+
+    public IReadOnlyList<GameObject> CpuRacers => _cpuRacers ?? Array.Empty<GameObject>();
+
+    public MonoBehaviour Intro => _intro;
+
+    // オンライン対戦用。Initializeの前に、スタートの演出を差し替える（NetworkRaceStartGate。元の演出はその中から再生する）。
+    public void OverrideIntro(MonoBehaviour intro)
+    {
+        if (_isInitialized)
+        {
+            Debug.LogError("RaceManager: OverrideIntro はInitializeの前に呼んでください（反映されません）", this);
+            return;
+        }
+
+        _intro = intro;
+    }
+
     // オンライン対戦用。Playerがゴールしても、canAnnounceがtrueを返すまでRacerFinished（ゴールの演出・記録）を出さない。
     // 相手の画面上の位置は通信の分だけ遅れているので、僅差のときは、サーバーが順位を確定するまで待つ。nullを渡すと待たない。
     public void SetPlayerFinishGate(Func<bool> canAnnounce)

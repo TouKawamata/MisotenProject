@@ -5,169 +5,98 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// オンライン対戦のテスト用シーンを作る（メニュー Tools > Network > Create Network Scenes）。
-// ・NetworkLobby.unity：空のシーンにロビー（NetworkLobby）を置く
-// ・NetworkGameScene.unity：MainScenes/GameScene をコピーし、相手のプレイヤー（RemoteRacer）と、オンライン用の部品
-//   （NetworkRaceBootstrapper・NetworkRaceStartGate・NetworkRaceHud）を置く。RaceManagerのIntroはStartGateに差し替え、元の演出はStartGateの中から再生する
-// ・2つのシーンを Build Profiles の Scene List の最後に足す（Clientがシーンの名前で読み込むため）
-// 元のシーン（MainScenes）は変えない。作るシーンが既にあれば、そのシーンは作らない（作り直すときは消してから実行）。
+// オンライン対戦の準備のメニュー（Tools > Network）。
+// ・Create Network Lobby Scene：NetworkLobby.unity（サーバーの待ち場所・デバッグ用の手動接続）を作り、Build Profiles の Scene List の最後に足す。
+//   前に使っていた NetworkGameScene が Scene List に残っていれば外す。
+// ・Add Network Connector to Open Scene：開いているシーン（Entryのシーン）に NetworkConnector プレハブを置く。
+// ・Add Network Race Rig to Open Scene：開いているシーン（ゲームシーン）に NetworkRaceRig プレハブを置く。
+// シーンは保存しない（置いた後に自分で保存する）。既に置いてあれば何もしない。
 public static class NetworkSceneCreator
 {
-    private const string SceneFolder = "Assets/Deverop/AT_Miyata/Network/Scenes";
-    private const string LobbyScenePath = SceneFolder + "/NetworkLobby.unity";
-    private const string GameScenePath = SceneFolder + "/NetworkGameScene.unity";
-    private const string SourceGameScenePath = "Assets/MainScenes/GameScene.unity";
-    private const string RemoteVisualPrefabPath = "Assets/Deverop/AT_Kawamata/Prefab/CPURacer.prefab";
+    private const string NetworkFolder = "Assets/Deverop/AT_Miyata/Network";
+    private const string LobbyScenePath = NetworkFolder + "/Scenes/NetworkLobby.unity";
+    private const string OldGameScenePath = NetworkFolder + "/Scenes/NetworkGameScene.unity";
+    private const string ConnectorPrefabPath = NetworkFolder + "/Prefabs/NetworkConnector.prefab";
+    private const string RaceRigPrefabPath = NetworkFolder + "/Prefabs/NetworkRaceRig.prefab";
 
-    [MenuItem("Tools/Network/Create Network Scenes")]
-    private static void CreateScenes()
+    [MenuItem("Tools/Network/Create Network Lobby Scene")]
+    private static void CreateLobbyScene()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
         {
             return;
         }
 
-        Directory.CreateDirectory(SceneFolder);
-        AssetDatabase.Refresh();
-
-        CreateLobbyScene();
-        CreateGameScene();
-        AddScenesToBuildSettings(LobbyScenePath, GameScenePath);
-
-        EditorSceneManager.OpenScene(LobbyScenePath);
-        Debug.Log("NetworkSceneCreator: 完了。NetworkLobby を開いた状態で再生してください（Multiplayer Play Mode でプレイヤーを2人足す）");
-    }
-
-    private static void CreateLobbyScene()
-    {
         if (File.Exists(LobbyScenePath))
         {
             Debug.Log($"NetworkSceneCreator: {LobbyScenePath} は既にあるので作りません");
-            return;
+        }
+        else
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LobbyScenePath));
+            AssetDatabase.Refresh();
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            var lobby = new GameObject("NetworkLobby");
+            lobby.AddComponent<NetworkLobby>();
+            EditorSceneManager.SaveScene(scene, LobbyScenePath);
+            Debug.Log($"NetworkSceneCreator: {LobbyScenePath} を作りました");
         }
 
-        Scene scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-        var lobby = new GameObject("NetworkLobby");
-        lobby.AddComponent<NetworkLobby>();
-        EditorSceneManager.SaveScene(scene, LobbyScenePath);
-        Debug.Log($"NetworkSceneCreator: {LobbyScenePath} を作りました");
+        UpdateBuildSettings();
     }
 
-    private static void CreateGameScene()
+    [MenuItem("Tools/Network/Add Network Connector to Open Scene")]
+    private static void AddConnector()
     {
-        if (File.Exists(GameScenePath))
+        AddPrefabToActiveScene<NetworkConnector>(ConnectorPrefabPath);
+    }
+
+    [MenuItem("Tools/Network/Add Network Race Rig to Open Scene")]
+    private static void AddRaceRig()
+    {
+        AddPrefabToActiveScene<NetworkRaceBootstrapper>(RaceRigPrefabPath);
+    }
+
+    private static void AddPrefabToActiveScene<T>(string prefabPath) where T : Component
+    {
+        Scene scene = SceneManager.GetActiveScene();
+        T existing = Object.FindAnyObjectByType<T>(FindObjectsInactive.Include);
+        if (existing != null)
         {
-            Debug.Log($"NetworkSceneCreator: {GameScenePath} は既にあるので作りません");
+            Debug.Log($"NetworkSceneCreator: {scene.name} には既に {typeof(T).Name} があります（{existing.name}）", existing);
+            Selection.activeGameObject = existing.gameObject;
             return;
         }
 
-        if (!AssetDatabase.CopyAsset(SourceGameScenePath, GameScenePath))
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+        if (prefab == null)
         {
-            Debug.LogError($"NetworkSceneCreator: {SourceGameScenePath} をコピーできませんでした");
+            Debug.LogError($"NetworkSceneCreator: {prefabPath} がありません");
             return;
         }
 
-        Scene scene = EditorSceneManager.OpenScene(GameScenePath, OpenSceneMode.Single);
-        RaceManager raceManager = FindInScene<RaceManager>(scene);
-        if (raceManager == null)
-        {
-            Debug.LogError("NetworkSceneCreator: コピーしたシーンに RaceManager がありません");
-            return;
-        }
-
-        var raceSerialized = new SerializedObject(raceManager);
-        var playerManager = raceSerialized.FindProperty("_playerManager").objectReferenceValue as PlayerManager;
-        SerializedProperty cpuProperty = raceSerialized.FindProperty("_cpuRacers");
-        SerializedProperty introProperty = raceSerialized.FindProperty("_intro");
-
-        var cpus = new List<GameObject>();
-        for (int i = 0; i < cpuProperty.arraySize; i++)
-        {
-            if (cpuProperty.GetArrayElementAtIndex(i).objectReferenceValue is GameObject cpu)
-            {
-                cpus.Add(cpu);
-            }
-        }
-
-        // 相手のプレイヤー
-        var remoteObject = new GameObject("RemotePlayer");
-        RemoteRacer remoteRacer = remoteObject.AddComponent<RemoteRacer>();
-        var visualPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RemoteVisualPrefabPath);
-        if (visualPrefab == null)
-        {
-            Debug.LogWarning($"NetworkSceneCreator: {RemoteVisualPrefabPath} が無いため、相手の見た目は未設定です");
-        }
-
-        var remoteSerialized = new SerializedObject(remoteRacer);
-        remoteSerialized.FindProperty("_visualPrefab").objectReferenceValue = visualPrefab;
-        remoteSerialized.ApplyModifiedPropertiesWithoutUndo();
-
-        // オンライン用の部品
-        var networkObject = new GameObject("------- Network -------");
-        NetworkRaceBootstrapper bootstrapper = networkObject.AddComponent<NetworkRaceBootstrapper>();
-        NetworkRaceStartGate startGate = networkObject.AddComponent<NetworkRaceStartGate>();
-        networkObject.AddComponent<NetworkRaceHud>();
-
-        var bootstrapperSerialized = new SerializedObject(bootstrapper);
-        bootstrapperSerialized.FindProperty("_raceManager").objectReferenceValue = raceManager;
-        bootstrapperSerialized.FindProperty("_playerManager").objectReferenceValue = playerManager;
-        bootstrapperSerialized.FindProperty("_remoteRacer").objectReferenceValue = remoteRacer;
-        SerializedProperty disableProperty = bootstrapperSerialized.FindProperty("_cpuObjectsToDisable");
-        disableProperty.arraySize = cpus.Count;
-        for (int i = 0; i < cpus.Count; i++)
-        {
-            disableProperty.GetArrayElementAtIndex(i).objectReferenceValue = cpus[i];
-        }
-
-        bootstrapperSerialized.ApplyModifiedPropertiesWithoutUndo();
-
-        // 元のスタートの演出はStartGateの中から再生する。
-        var startGateSerialized = new SerializedObject(startGate);
-        startGateSerialized.FindProperty("_innerIntro").objectReferenceValue = introProperty.objectReferenceValue;
-        startGateSerialized.ApplyModifiedPropertiesWithoutUndo();
-
-        introProperty.objectReferenceValue = startGate;
-        raceSerialized.ApplyModifiedPropertiesWithoutUndo();
-
-        if (playerManager == null)
-        {
-            Debug.LogWarning("NetworkSceneCreator: RaceManager の Player Manager が未設定です。NetworkRaceBootstrapper の Player Manager を手で設定してください");
-        }
-
+        var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+        Undo.RegisterCreatedObjectUndo(instance, $"Add {prefab.name}");
+        Selection.activeGameObject = instance;
         EditorSceneManager.MarkSceneDirty(scene);
-        EditorSceneManager.SaveScene(scene);
-        Debug.Log($"NetworkSceneCreator: {GameScenePath} を作りました（オンラインのときに止めるCPU：{cpus.Count}体）");
+        Debug.Log($"NetworkSceneCreator: {scene.name} に {prefab.name} を置きました。シーンを保存してください", instance);
     }
 
-    private static T FindInScene<T>(Scene scene) where T : Component
-    {
-        foreach (GameObject root in scene.GetRootGameObjects())
-        {
-            T component = root.GetComponentInChildren<T>(true);
-            if (component != null)
-            {
-                return component;
-            }
-        }
-
-        return null;
-    }
-
-    // Scene Listの最後に足す（既にあれば何もしない。今の並び・有効無効は変えない）。
-    private static void AddScenesToBuildSettings(params string[] paths)
+    // NetworkLobbyをScene Listの最後に足し（既にあれば何もしない。今の並び・有効無効は変えない）、前のNetworkGameSceneを外す。
+    private static void UpdateBuildSettings()
     {
         var scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
-        bool isChanged = false;
-        foreach (string path in paths)
+        bool isChanged = scenes.RemoveAll(scene => scene.path == OldGameScenePath) > 0;
+        if (isChanged)
         {
-            if (!File.Exists(path) || scenes.Exists(scene => scene.path == path))
-            {
-                continue;
-            }
+            Debug.Log($"NetworkSceneCreator: {OldGameScenePath} を Scene List から外しました");
+        }
 
-            scenes.Add(new EditorBuildSettingsScene(path, true));
+        if (File.Exists(LobbyScenePath) && !scenes.Exists(scene => scene.path == LobbyScenePath))
+        {
+            scenes.Add(new EditorBuildSettingsScene(LobbyScenePath, true));
             isChanged = true;
-            Debug.Log($"NetworkSceneCreator: {path} を Scene List に足しました");
+            Debug.Log($"NetworkSceneCreator: {LobbyScenePath} を Scene List に足しました");
         }
 
         if (isChanged)

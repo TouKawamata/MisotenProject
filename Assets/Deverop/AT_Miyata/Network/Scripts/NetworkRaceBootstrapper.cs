@@ -2,11 +2,13 @@ using System;
 using System.Reflection;
 using UnityEngine;
 
-// オンライン対戦用のゲームシーンで、レースの参加者を差し替え、自分のPlayerの状態とゴールをサーバーへ送る。
+// オンライン対戦の部品をまとめた「NetworkRaceRig」プレハブの本体。ゲームシーン（MainScenes/GameScene など）に置くだけで動く。
+// ・シーンの物（RaceManager・Player・CPU・スタートの演出）は起動時に自分で探す（Inspectorで結ばない。GameSceneが変わっても移しやすいように）。
 // ・RaceManagerのInitialize（GameLifetimeScopeのAwake。実行順-5000）より前に参加者を決める必要があるので、実行順を-6000にしている。
-// ・オンラインのとき：CPUを外して相手（RemoteRacer）だけを参加させ、自分のグリッド番号を自分のSlotにする
-//   （Slot0はグリッド0、Slot1はグリッド1。相手は空いている方に入るので、2台のPCで並びがそろう）。
-// ・オンラインでないとき（このシーンを直接再生したとき）：何も変えず、相手（RemoteRacer）を隠す。CPUとの通常のレースになる。
+// ・オンラインのとき（Entryでサーバーにつながり、Slotを割り当てられている）：CPUを止めて、相手（RemoteRacer。ここで作る）だけを参加させ、
+//   自分のグリッド番号を自分のSlotにする（Slot0はグリッド0、Slot1はグリッド1。相手は空いている方に入るので、2台のPCで並びがそろう）。
+//   スタートの演出はNetworkRaceStartGate（同じオブジェクト）に差し替え、元の演出はその中から再生する。
+// ・オンラインでないとき：何もしない（CPUとの通常のレースのまま）。
 // ゴールの順位：相手の画面上の位置は通信の分だけ遅れているので、自分の画面だけでは僅差の順位を決められない。
 //   ・ゴールしたら、ゴールした瞬間のサーバーの時刻を送り、サーバーが順位を確定するまでRaceManagerにゴールの通知（演出・記録）を待たせる。
 //   ・確定したら、相手のゴールのタイムを自分のPCの時間に直してRaceManagerへ渡す（順位はタイム順に並ぶので、確定した順位と同じになる）。
@@ -18,16 +20,8 @@ using UnityEngine;
 [DefaultExecutionOrder(-6000)]
 public class NetworkRaceBootstrapper : MonoBehaviour
 {
-    [SerializeField] private RaceManager _raceManager;
-
-    [Tooltip("自分のPlayer。この位置・状態を送る")]
-    [SerializeField] private PlayerManager _playerManager;
-
-    [Tooltip("相手のプレイヤー")]
-    [SerializeField] private RemoteRacer _remoteRacer;
-
-    [Tooltip("オンラインのときに止めるCPU（RaceManagerのCPUの欄に入っているもの）。Tools > Network > Create Network Scenes で自動で入る")]
-    [SerializeField] private GameObject[] _cpuObjectsToDisable;
+    [Tooltip("相手の見た目に使うレーサーのPrefab（CPURacer.prefab）。計算の部品は起動時に外す")]
+    [SerializeField] private GameObject _remoteVisualPrefab;
 
     [Header("送信")]
     [Tooltip("自分の状態を1秒に何回送るか")]
@@ -49,6 +43,9 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
     [SerializeField] private bool _showDebugLogs = true;
 
+    private RaceManager _raceManager;
+    private PlayerManager _playerManager;
+    private RemoteRacer _remoteRacer;
     private NetworkSession _session;
     private int _localSlot;
     private int _remoteSlot;
@@ -70,40 +67,43 @@ public class NetworkRaceBootstrapper : MonoBehaviour
     private void Awake()
     {
         NetworkSession session = NetworkSession.Current;
-        if (session == null || session.Role != ENetworkRole.Client || session.LocalSlot < 0)
+        if (session == null || !session.IsJoined)
         {
-            if (_remoteRacer != null)
-            {
-                _remoteRacer.gameObject.SetActive(false);
-            }
-
             Log("オンラインではないため、通常のレースにします");
             return;
         }
 
-        if (_raceManager == null || _playerManager == null || _remoteRacer == null)
+        _raceManager = FindAnyObjectByType<RaceManager>();
+        _playerManager = _raceManager != null ? _raceManager.PlayerManager : null;
+        if (_raceManager == null || _playerManager == null)
         {
-            Debug.LogError("NetworkRaceBootstrapper: Race Manager / Player Manager / Remote Racer が未設定です", this);
+            Debug.LogError("NetworkRaceBootstrapper: シーンに RaceManager が無いか、RaceManager の Player Manager が未設定です。通常のレースにします", this);
             return;
         }
 
         _session = session;
         _localSlot = session.LocalSlot;
         _remoteSlot = _localSlot == 0 ? 1 : 0;
+
+        if (_remoteVisualPrefab == null)
+        {
+            Debug.LogWarning("NetworkRaceBootstrapper: Remote Visual Prefab が未設定のため、相手が見えません（接触・体当たりの判定もなし）", this);
+        }
+
+        _remoteRacer = RemoteRacer.Create(_remoteVisualPrefab);
         _remoteRacer.SetSlot(_remoteSlot);
 
-        if (_cpuObjectsToDisable != null)
+        // CPUはオンラインでは走らせない（段階3でサーバーが動かすまで）。
+        foreach (GameObject cpu in _raceManager.CpuRacers)
         {
-            foreach (GameObject cpu in _cpuObjectsToDisable)
+            if (cpu != null)
             {
-                if (cpu != null)
-                {
-                    cpu.SetActive(false);
-                }
+                cpu.SetActive(false);
             }
         }
 
         _raceManager.OverrideParticipants(_localSlot, new[] { _remoteRacer.gameObject });
+        ReplaceIntro();
 
         if (_boostHitProfile == null)
         {
@@ -117,6 +117,28 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
         _remoteRacer.SetBoostHitProfile(_boostHitProfile);
         Log($"オンライン：自分は{NetworkSession.GetPlayerName(_localSlot)}（グリッド{_localSlot}）、相手は{NetworkSession.GetPlayerName(_remoteSlot)}");
+    }
+
+    // スタートの演出をNetworkRaceStartGateに差し替える（2人の準備がそろってから元の演出を再生する）。
+    private void ReplaceIntro()
+    {
+        var startGate = GetComponent<NetworkRaceStartGate>();
+        if (startGate == null)
+        {
+            Debug.LogError("NetworkRaceBootstrapper: 同じオブジェクトに NetworkRaceStartGate が無いため、2人のスタートがそろいません", this);
+            return;
+        }
+
+        // Entryからの画面トランジションは、2人そろうまで真っ黒のままにする（明けるのは読み込みの0.2秒後なので、Awakeのうちに止める）。
+        startGate.HoldScreen();
+
+        if (_raceManager.Intro == startGate)
+        {
+            return;
+        }
+
+        startGate.SetInnerIntro(_raceManager.Intro);
+        _raceManager.OverrideIntro(startGate);
     }
 
     private void Start()
