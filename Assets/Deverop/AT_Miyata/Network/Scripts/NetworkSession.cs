@@ -94,6 +94,9 @@ public class NetworkSession : MonoBehaviour
     // サーバー側：ゲームシーンのCPUの数（番号は FirstCpu から）。順位の確定で、全員がゴールしたかを見るのに使う。
     private int _serverCpuCount;
 
+    // サーバー側：プレイヤーのPCからの「サーバーはいますか」に返事をする（自動でサーバーを見つけるため）。
+    private NetworkDiscoveryResponder _discoveryResponder;
+
     // Client側：つながるまでのログを出さない（NetworkConnectorが数秒ごとにやり直すため）。
     private bool _isQuietUntilJoined;
 
@@ -188,6 +191,7 @@ public class NetworkSession : MonoBehaviour
         }
 
         session.RegisterServerHandlers();
+        session._discoveryResponder = NetworkDiscoveryResponder.Start(NetworkLaunchSettings.GetDiscoveryPort(), port);
         session.StatusText = $"サーバー起動中（ポート {port}）。プレイヤーを待っています 0/{MaxPlayers}";
         session.Log(session.StatusText);
         return session;
@@ -445,6 +449,8 @@ public class NetworkSession : MonoBehaviour
 
     private void OnDestroy()
     {
+        _discoveryResponder?.Dispose();
+        _discoveryResponder = null;
         if (Current == this)
         {
             Current = null;

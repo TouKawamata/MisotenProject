@@ -45,7 +45,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::NetworkConnector
   _connectOnStart: 1
-  _address: 127.0.0.1
+  _address: auto
   _port: 7777
   _retryInterval: 3
   _connectTimeout: 5

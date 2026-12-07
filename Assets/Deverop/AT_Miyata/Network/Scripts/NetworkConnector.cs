@@ -1,15 +1,16 @@
 using System.Linq;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 // オンライン対戦の接続を、Entryのシーンの中で自動で行う（NetworkConnectorプレハブ。Entryのシーンに置くだけ）。
 // ・プレイヤー：起動すると裏でサーバーへ接続を始め、つながるまで数秒ごとにやり直す。キャリブレーションの間につながる想定。
 //   つながらないままGameSceneへ移ったら、今までどおり1人でCPUと走る（このシーンを出るときに、つながりかけの接続は切る。
 //   ゲームの途中でつながると、相手のPCとオンラインかどうかが食い違うため）。
 //   接続（NetworkSession）はシーンをまたいで残るので、レースの後にEntryへ戻ってきたときは何もしない。
-// ・サーバー：起動オプション -server、またはエディタの Multiplayer Play Mode でこの機械に Server Tag のタグが付いているとき。
+// ・サーバー：エディタの Multiplayer Play Mode でこの機械に Server Tag のタグが付いているとき（起動オプション -server でも）。
 //   Entryはせずにすぐサーバーを始め、Server Scene（NetworkLobby。状態の表示だけ）へ移る（カメラ・トラッキングを使わないため）。
-// 接続先は Address・Port。ビルドでは起動オプション -connect <IP>・-port <番号> で上書きする。
+//   ビルドしたサーバー機は、NetworkServerLauncherが起動した直後に始める（タイトルを待たない）。
+// 接続先は Address・Port。ビルドでは起動オプション（-connect <IP>・-port <番号>）→ 設定ファイル（network.txt）の順で上書きする
+// （NetworkLaunchSettings）。Address が auto なら、同じネットワークのサーバーを自動で探す（NetworkDiscovery）。
 // 表示はOnGUI（仮）。画面の隅に接続の状態を小さく出す（Show Status で消せる）。
 public class NetworkConnector : MonoBehaviour
 {
@@ -17,13 +18,13 @@ public class NetworkConnector : MonoBehaviour
     [SerializeField] private bool _connectOnStart = true;
 
     [Header("接続先")]
-    [Tooltip("サーバーのIPアドレス。起動オプション -connect <IP> があればそちらを使う")]
-    [SerializeField] private string _address = "127.0.0.1";
+    [Tooltip("サーバーのIPアドレス。auto なら同じネットワークのサーバーを自動で探す。ビルドでは起動オプション -connect <IP>・設定ファイル network.txt の server があればそちらを使う")]
+    [SerializeField] private string _address = NetworkLaunchSettings.AutoAddress;
 
     [Tooltip("起動オプション -port <番号> があればそちらを使う")]
     [SerializeField] private ushort _port = NetworkSession.DefaultPort;
 
-    [Tooltip("つながらなかったとき、やり直すまでの秒数")]
+    [Tooltip("つながらなかったとき・サーバーが見つからなかったとき、やり直すまでの秒数")]
     [SerializeField] private float _retryInterval = 3f;
 
     [Tooltip("接続を始めてから、この秒数たっても参加できなければ、やめてやり直す")]
@@ -56,6 +57,14 @@ public class NetworkConnector : MonoBehaviour
     private bool _isActive;
     private bool _hasLoggedFirstAttempt;
 
+    // 接続先を自動で探すか（Address が auto）。
+    private bool _isAutoAddress;
+
+    // 自動で探したときの、見つかったサーバー（まだならnull）。
+    private string _foundAddress;
+    private ushort _foundPort;
+    private NetworkDiscoveryFinder _finder;
+
     private void Start()
     {
         if (!_connectOnStart)
@@ -63,8 +72,9 @@ public class NetworkConnector : MonoBehaviour
             return;
         }
 
-        _address = string.IsNullOrEmpty(NetworkCommandLine.ConnectAddress) ? _address : NetworkCommandLine.ConnectAddress;
-        _port = NetworkCommandLine.ReadPort(_port);
+        _address = NetworkLaunchSettings.GetConnectAddress(_address);
+        _isAutoAddress = NetworkLaunchSettings.IsAuto(_address);
+        _port = NetworkLaunchSettings.GetPort(_port);
 
         NetworkSession session = NetworkSession.Current;
         if (session != null && session.Role == ENetworkRole.Server)
@@ -97,6 +107,7 @@ public class NetworkConnector : MonoBehaviour
 
         if (session != null && session.IsJoined)
         {
+            StopFinder();
             return;
         }
 
@@ -111,6 +122,15 @@ public class NetworkConnector : MonoBehaviour
 
             session.Shutdown();
             _nextAttemptTime = Time.unscaledTime + _retryInterval;
+
+            // 自動で探したときは、見つけ直す（サーバーが入れ替わったかもしれないため）。
+            _foundAddress = null;
+            return;
+        }
+
+        if (_isAutoAddress && _foundAddress == null)
+        {
+            UpdateDiscovery();
             return;
         }
 
@@ -119,22 +139,67 @@ public class NetworkConnector : MonoBehaviour
             return;
         }
 
+        string address = _isAutoAddress ? _foundAddress : _address;
+        ushort port = _isAutoAddress ? _foundPort : _port;
         if (!_hasLoggedFirstAttempt)
         {
-            Log($"{_address}:{_port} へ接続を試します（つながるまで {_retryInterval}秒ごとにやり直します）");
+            Log($"{address}:{port} へ接続を試します（つながるまで {_retryInterval}秒ごとにやり直します）");
             _hasLoggedFirstAttempt = true;
         }
 
         _attemptStartTime = Time.unscaledTime;
-        if (NetworkSession.StartClient(_address, _port, isQuietUntilJoined: true) == null)
+        if (NetworkSession.StartClient(address, port, isQuietUntilJoined: true) == null)
         {
             _nextAttemptTime = Time.unscaledTime + _retryInterval;
+            _foundAddress = null;
         }
+    }
+
+    // サーバーを探す：Retry Intervalごとに問い合わせ、返事が届いたらすぐ接続する。
+    private void UpdateDiscovery()
+    {
+        if (_finder == null)
+        {
+            try
+            {
+                _finder = new NetworkDiscoveryFinder(NetworkLaunchSettings.GetDiscoveryPort());
+                Log($"同じネットワークのサーバーを探します（ポート {NetworkLaunchSettings.GetDiscoveryPort()}、{_retryInterval}秒ごと）");
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogWarning($"NetworkConnector: サーバーを探す準備ができませんでした：{exception.Message}", this);
+                _isActive = false;
+                return;
+            }
+        }
+
+        if (_finder.TryReceive(out string address, out ushort port))
+        {
+            _foundAddress = address;
+            _foundPort = port;
+            _hasLoggedFirstAttempt = false;
+            _nextAttemptTime = Time.unscaledTime;
+            Log($"サーバーが見つかりました：{address}:{port}");
+            return;
+        }
+
+        if (Time.unscaledTime >= _nextAttemptTime)
+        {
+            _finder.SendQuery();
+            _nextAttemptTime = Time.unscaledTime + _retryInterval;
+        }
+    }
+
+    private void StopFinder()
+    {
+        _finder?.Dispose();
+        _finder = null;
     }
 
     // つながりかけ（参加する前）の接続は、このシーンを出るときに切る。
     private void OnDestroy()
     {
+        StopFinder();
         if (!_isActive)
         {
             return;
@@ -150,7 +215,7 @@ public class NetworkConnector : MonoBehaviour
 
     private bool IsServerMachine()
     {
-        if (NetworkCommandLine.IsServer)
+        if (NetworkLaunchSettings.IsServer)
         {
             return true;
         }
@@ -167,24 +232,7 @@ public class NetworkConnector : MonoBehaviour
 
     private void StartServer()
     {
-        if (NetworkSession.StartServer(_port, _serverFrameRate, _serverGameSceneName) == null)
-        {
-            return;
-        }
-
-        Log("サーバーとして起動しました");
-        if (string.IsNullOrEmpty(_serverSceneName))
-        {
-            return;
-        }
-
-        if (!Application.CanStreamedLevelBeLoaded(_serverSceneName))
-        {
-            Debug.LogWarning($"NetworkConnector: Server Scene '{_serverSceneName}' がBuild ProfilesのScene Listに無いため、このシーンのままサーバーを続けます（Tools > Network > Create Network Lobby Scene で追加されます）", this);
-            return;
-        }
-
-        SceneManager.LoadScene(_serverSceneName);
+        NetworkServerLauncher.Launch(_port, _serverFrameRate, _serverSceneName, _serverGameSceneName);
     }
 
     private void OnGUI()
@@ -221,7 +269,13 @@ public class NetworkConnector : MonoBehaviour
 
         if (session == null || !session.IsJoined)
         {
-            return $"オンライン：{_address}:{_port} へ接続中…（つながらなければ1人で走ります）";
+            if (_isAutoAddress && _foundAddress == null)
+            {
+                return "オンライン：サーバーを探しています…（見つからなければ1人で走ります）";
+            }
+
+            string address = _isAutoAddress ? $"{_foundAddress}:{_foundPort}" : $"{_address}:{_port}";
+            return $"オンライン：{address} へ接続中…（つながらなければ1人で走ります）";
         }
 
         int remoteSlot = session.LocalSlot == 0 ? 1 : 0;

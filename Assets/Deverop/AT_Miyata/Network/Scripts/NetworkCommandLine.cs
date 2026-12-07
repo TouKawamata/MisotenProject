@@ -4,6 +4,8 @@ using System;
 //   -server            サーバーとして起動する（-batchmode -nographics と合わせると、画面を出さずに動く）
 //   -connect <IP>      そのサーバーへ参加する
 //   -port <番号>       ポート番号
+//   -discoveryPort <番号>  サーバーを自動で探すときのポート（初期値7778）
+// 設定ファイル（network.txt）と合わせた値は NetworkLaunchSettings で読む（こちらが優先）。
 public static class NetworkCommandLine
 {
     public static bool IsServer => HasArgument("-server");

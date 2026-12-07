@@ -41,7 +41,7 @@ public class NetworkLobby : MonoBehaviour
             return;
         }
 
-        if (NetworkCommandLine.IsServer)
+        if (NetworkLaunchSettings.IsServer)
         {
             StartServer();
             return;
