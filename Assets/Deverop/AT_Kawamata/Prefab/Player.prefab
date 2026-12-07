@@ -667,7 +667,6 @@ MonoBehaviour:
   _cameraEffect: {fileID: 4573234749840560132}
   _radialBlur: {fileID: 0}
   _speedLines: {fileID: 0}
-  _frontShellView: {fileID: 0}
   _flameView: {fileID: 2201033193975968524}
 --- !u!114 &-7268944218637680035
 MonoBehaviour:

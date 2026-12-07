@@ -19,9 +19,6 @@ public class BoostPresentation : MonoBehaviour
     [Tooltip("集中線")]
     [SerializeField] private SpeedLineEffect _speedLines;
 
-    [Tooltip("前方のshild_01の見た目（FrontShellの中）")]
-    [SerializeField] private ShieldShellView _frontShellView;
-
     [Tooltip("足裏・背中のブースト炎エフェクト（BoostFlameView）")]
     [SerializeField] private BoostFlameView _flameView;
 
@@ -65,11 +62,6 @@ public class BoostPresentation : MonoBehaviour
             _speedLines.Play(this);
         }
 
-        if (_frontShellView != null)
-        {
-            _frontShellView.Show();
-        }
-
         if (_flameView != null)
         {
             _flameView.SetBoosting(true);
@@ -91,11 +83,6 @@ public class BoostPresentation : MonoBehaviour
         if (_speedLines != null)
         {
             _speedLines.Stop(this);
-        }
-
-        if (_frontShellView != null)
-        {
-            _frontShellView.Hide();
         }
 
         if (_flameView != null)
