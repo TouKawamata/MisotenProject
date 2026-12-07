@@ -6,7 +6,9 @@ Shader "Hidden/Custom/SpeedLine_Stream"
         _Center ("Center", Vector) = (0.5, 0.5, 0, 0)
         _LineColor ("Line Color", Color) = (1, 1, 1, 0.95)
 
-        // 強さは _SpeedLineStrength をグローバル変数として外から渡す
+        // 強さはグローバル変数として外から渡す（SpeedLineEffect が設定）
+        // OFF：_SpeedLineStrength（ブースト用）、ON：_SpeedLineRingStrength（加速リング・シールドで防いだとき用）
+        [ToggleUI] _UseRingStrength ("Use Ring Strength", Float) = 0
 
         [Header(Line Count and Pool)]
         // 最大同時本数（1本〜30本まで直接指定可能）
@@ -53,6 +55,8 @@ Shader "Hidden/Custom/SpeedLine_Stream"
 
     // 外部（SpeedLineEffect / PreviewController）からセットされるグローバル変数
     float _SpeedLineStrength;
+    float _SpeedLineRingStrength;
+    float _UseRingStrength;
 
     float _MaxLineCount;
     float _SpawnFlexibility;
@@ -225,7 +229,8 @@ Shader "Hidden/Custom/SpeedLine_Stream"
         // 中心のクリア領域マスク
         float centerSafeMask = smoothstep(_CenterRadius * 0.85, _CenterRadius, aspectDist);
 
-        float alpha = saturate(totalLineMask * centerSafeMask * _SpeedLineStrength * _LineColor.a);
+        float strength = _UseRingStrength > 0.5 ? _SpeedLineRingStrength : _SpeedLineStrength;
+        float alpha = saturate(totalLineMask * centerSafeMask * strength * _LineColor.a);
         color.rgb = lerp(color.rgb, _LineColor.rgb, alpha);
         return color;
     }

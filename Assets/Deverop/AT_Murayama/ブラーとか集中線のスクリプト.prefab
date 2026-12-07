@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 2312753194847670272}
   - component: {fileID: 4983546854642733969}
   - component: {fileID: 6158204937716402583}
+  - component: {fileID: 8724915036271849362}
   m_Layer: 0
   m_Name: "\u30D6\u30E9\u30FC\u3068\u304B\u96C6\u4E2D\u7DDA\u306E\u30B9\u30AF\u30EA\u30D7\u30C8"
   m_TagString: Untagged
@@ -138,3 +139,21 @@ MonoBehaviour:
     peripheralDesaturation: 0.1
     edgeDistortion: 0
     contrastBoost: 0
+--- !u!114 &8724915036271849362
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5022553193465443193}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 149aa00fe7dfaa442a1651f113b2bbdc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpeedLineEffect
+  _strengthProperty: _SpeedLineRingStrength
+  _boostStrength: 1
+  _playDuration: 0.25
+  _playEase: 9
+  _stopDuration: 0.4
+  _stopEase: 4

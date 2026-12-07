@@ -7,10 +7,11 @@ using UnityEngine;
 // 同時に使われているときは一番強いものに合わせ、使っているところが全部終わったら消す（ScreenEffectRequests）。
 public class SpeedLineEffect : MonoBehaviour
 {
-    // シェーダー（S_SpeedLine）と ConditionalFullScreenFeature の「強さのプロパティ名」に合わせる
-    private static readonly int StrengthId = Shader.PropertyToID("_SpeedLineStrength");
-
     [Header("強さ")]
+    [Tooltip("動かす強さのグローバル変数名。シェーダーと ConditionalFullScreenFeature の「強さのプロパティ名」に合わせる。" +
+             "_SpeedLineStrength：ブースト用（M_SpeedLine_Stream）、_SpeedLineRingStrength：加速リング・シールドで防いだとき用（M_SpeedLine_Stream_Ring）")]
+    [SerializeField] private string _strengthProperty = "_SpeedLineStrength";
+
     [Tooltip("ブースト中の集中線の強さ。ほかの演出は、これに対する割合で強さを決める")]
     [SerializeField, Range(0f, 1f)] private float _boostStrength = 1f;
 
@@ -23,12 +24,14 @@ public class SpeedLineEffect : MonoBehaviour
     [SerializeField] private Ease _stopEase = Ease.InOutSine;
 
     private readonly ScreenEffectRequests _requests = new ScreenEffectRequests();
+    private int _strengthId;
     private float _strength;
     private float _targetStrength;
     private Tween _tween;
 
     private void Awake()
     {
+        _strengthId = Shader.PropertyToID(_strengthProperty);
         SetStrength(0f);
     }
 
@@ -108,7 +111,7 @@ public class SpeedLineEffect : MonoBehaviour
     private void SetStrength(float value)
     {
         _strength = value;
-        Shader.SetGlobalFloat(StrengthId, value);
+        Shader.SetGlobalFloat(_strengthId, value);
     }
 
     private void KillTween()
