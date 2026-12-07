@@ -56,7 +56,7 @@ CapsuleCollider:
   m_Radius: 1.75
   m_Height: 4
   m_Direction: 2
-  m_Center: {x: 0, y: 1, z: -1}
+  m_Center: {x: 0, y: 2, z: -1}
 --- !u!114 &977394030160389999
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -82,7 +82,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 31861699d4a2d6d428fed752fb8132f8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BoostHitDetector
-  _halfWidth: 0.5
+  _halfWidth: 1.4
 --- !u!1 &983617624101110548
 GameObject:
   m_ObjectHideFlags: 0
@@ -188,7 +188,7 @@ CapsuleCollider:
   m_Radius: 1.75
   m_Height: 4
   m_Direction: 2
-  m_Center: {x: 0, y: 1, z: 1}
+  m_Center: {x: 0, y: 2, z: 0}
 --- !u!114 &5835013902339143918
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -413,10 +413,10 @@ CapsuleCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 2
-  m_Radius: 0.5
-  m_Height: 2
-  m_Direction: 1
-  m_Center: {x: 0, y: 0, z: 0}
+  m_Radius: 1.4
+  m_Height: 4
+  m_Direction: 2
+  m_Center: {x: 0, y: 2.1, z: -0.5}
 --- !u!54 &4349068777616737353
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -552,7 +552,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CpuBoostTackleEffect
   _effectPrefab: {fileID: 11400000, guid: 2cfffe5659a04f86a6747fbee48d34c9, type: 3}
-  _localOffset: {x: 0, y: 1, z: 2}
+  _localOffset: {x: 0, y: 2, z: 1.5}
 --- !u!114 &6747192323898554032
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -732,11 +732,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8765462827801239113, guid: 2646f675400cddc4da0f61bac9a66d3a, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 1
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: 8765462827801239113, guid: 2646f675400cddc4da0f61bac9a66d3a, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0
+      value: -0.75
       objectReference: {fileID: 0}
     - target: {fileID: 8765462827801239113, guid: 2646f675400cddc4da0f61bac9a66d3a, type: 3}
       propertyPath: m_LocalRotation.w
