@@ -21,6 +21,7 @@ MonoBehaviour:
   _inputFollowReturnEase: 4
   _moveDirectionMode: 1
   _fullSpeedInputMagnitude: 1
+  _verticalSpeedScale: 0.5
   _lateralStopDeceleration: 200
   _centerCorrectionGain: 0.5
   _maxCorrectionSpeed: 20

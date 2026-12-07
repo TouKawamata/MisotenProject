@@ -53,6 +53,10 @@ public class FlightTuningProfile : ScriptableObject
     [Range(0.01f, 1f)]
     [SerializeField] private float _fullSpeedInputMagnitude = 1f;
 
+    [Tooltip("上下の移動の速さの倍率（0～1）。左右の速さに対して、上下の目標の速さに掛ける。1なら左右と同じ、0.5なら上下は半分の速さ")]
+    [Range(0f, 1f)]
+    [SerializeField] private float _verticalSpeedScale = 1f;
+
     [Tooltip("移動の入力を離した・弱めた・別の向きへ切り替えたときに、上下左右の速さを落とす加速度（m/s²）。大きいほどすぐ止まる。速くするときの加速度はBoostProfileのSteering Power")]
     [SerializeField] private float _lateralStopDeceleration = 200f;
 
@@ -108,6 +112,8 @@ public class FlightTuningProfile : ScriptableObject
     public EMoveDirectionMode MoveDirectionMode => _moveDirectionMode;
 
     public float FullSpeedInputMagnitude => Mathf.Clamp(_fullSpeedInputMagnitude, 0.01f, 1f);
+
+    public float VerticalSpeedScale => Mathf.Clamp01(_verticalSpeedScale);
 
     public float LateralStopDeceleration => Mathf.Max(0f, _lateralStopDeceleration);
 
