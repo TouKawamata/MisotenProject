@@ -25,7 +25,7 @@ MonoBehaviour:
     verticalResponseCurve: 0.6
     verticalSmoothingTime: 0.01
     invertVertical: 0
-    boostHeightRatio: 0.5
+    boostHeightRatio: 0.45
     boostHeightToleranceRatio: 0.25
     boostHorizontalToleranceRatio: 0.3
     chestHeightOffsetRatio: 0.15

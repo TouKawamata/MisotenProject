@@ -55,6 +55,18 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
     private bool _isInitialized;
     private int _lastPlayerRank;
 
+    // OverrideParticipantsで決めたPlayerのグリッド番号。-1なら、RaceSettingsの設定を使う。
+    private int _playerGridIndexOverride = -1;
+
+    // OverrideParticipantsでPlayerのグリッド番号に負の数を渡したとき：Playerなしで動かす（オンライン対戦のサーバー用）。
+    private bool _isPlayerless;
+
+    // SetPlayerFinishGateで決めた、Playerのゴールを通知してよいかの条件。nullなら、ゴールしたらすぐ通知する。
+    private Func<bool> _playerFinishGate;
+
+    // ゴールしたが、まだ通知していないPlayer（条件がそろうのを待っている間だけ入る）。
+    private RacerData _pendingPlayerFinish;
+
     // カウントが変わったとき（3, 2, 1, …）。0はGO。レースの途中から再開するときのカウントダウンでも出る。
     public event Action<int> CountdownChanged;
 
@@ -84,21 +96,42 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
 
     public void Initialize()
     {
-        if (_playerManager == null || _courseSpline == null || _settings == null)
+        if ((!_isPlayerless && _playerManager == null) || _courseSpline == null || _settings == null)
         {
             Debug.LogError("RaceManager: PlayerManager / CourseSpline / RaceSettings が未設定です", this);
             return;
         }
 
         // 全員のRacerDataのリストを先に渡す（同じリストなので、この後に加わる参加者も見える。妨害弾の標的探しに使う）。
-        _playerManager.SetRacers(_racerDataList);
-        _playerManager.Initialize();
+        if (!_isPlayerless)
+        {
+            _playerManager.SetRacers(_racerDataList);
+            _playerManager.Initialize();
+        }
 
         _entries.Clear();
         _racerDataList.Clear();
-        _playerGridIndex = _settings.PlacePlayerLast ? CountJoinableCpus() : _settings.PlayerGridIndex;
-        _playerEntry = new RacerEntry(_playerManager, new RacerData(PlayerRacerId, true, PlayerDisplayName, _playerManager.Transform), _playerGridIndex);
-        AddEntry(_playerEntry);
+        if (_isPlayerless)
+        {
+            _playerGridIndex = -1;
+        }
+        else if (_playerGridIndexOverride >= 0)
+        {
+            _playerGridIndex = _playerGridIndexOverride;
+        }
+        else
+        {
+            _playerGridIndex = _settings.PlacePlayerLast ? CountJoinableCpus() : _settings.PlayerGridIndex;
+        }
+        if (_isPlayerless)
+        {
+            _playerEntry = null;
+        }
+        else
+        {
+            _playerEntry = new RacerEntry(_playerManager, new RacerData(PlayerRacerId, true, PlayerDisplayName, _playerManager.Transform), _playerGridIndex);
+            AddEntry(_playerEntry);
+        }
         AddCpuEntries();
         SetupCourseRoutes();
 
@@ -109,6 +142,84 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
         _cancellationTokenSource = new CancellationTokenSource();
         State = ERaceState.Ready;
         _isInitialized = true;
+    }
+
+    // オンライン対戦用（AT_Miyata/Network の NetworkRaceBootstrapper から呼ぶ）。Initializeの前に、Playerのグリッド番号と、
+    // CPUの欄（Player以外の参加者。オンラインでは相手のプレイヤー）を差し替える。呼ばなければ、RaceSettings・Inspectorの設定のまま。
+    // playerGridIndexに負の数を渡すと、Playerなしで動かす（サーバー用）：PlayerのInitializeを呼ばず、PlayerDataはnull、
+    // CPUの欄の参加者は0番のグリッドから順に並び、レースは全員がゴールしたら終わる。
+    public void OverrideParticipants(int playerGridIndex, GameObject[] otherRacers)
+    {
+        if (_isInitialized)
+        {
+            Debug.LogError("RaceManager: OverrideParticipants はInitializeの前に呼んでください（反映されません）", this);
+            return;
+        }
+
+        _isPlayerless = playerGridIndex < 0;
+        _playerGridIndexOverride = _isPlayerless ? -1 : playerGridIndex;
+        _cpuRacers = otherRacers;
+    }
+
+    // オンライン対戦用（AT_Miyata/Network の NetworkRaceBootstrapper が、シーンの物を自分で探すために読む）。
+    public PlayerManager PlayerManager => _playerManager;
+
+    public IReadOnlyList<GameObject> CpuRacers => _cpuRacers ?? Array.Empty<GameObject>();
+
+    public MonoBehaviour Intro => _intro;
+
+    // オンライン対戦用。Initializeの前に、スタートの演出を差し替える（NetworkRaceStartGate。元の演出はその中から再生する）。
+    public void OverrideIntro(MonoBehaviour intro)
+    {
+        if (_isInitialized)
+        {
+            Debug.LogError("RaceManager: OverrideIntro はInitializeの前に呼んでください（反映されません）", this);
+            return;
+        }
+
+        _intro = intro;
+    }
+
+    // オンライン対戦用。Playerがゴールしても、canAnnounceがtrueを返すまでRacerFinished（ゴールの演出・記録）を出さない。
+    // 相手の画面上の位置は通信の分だけ遅れているので、僅差のときは、サーバーが順位を確定するまで待つ。nullを渡すと待たない。
+    public void SetPlayerFinishGate(Func<bool> canAnnounce)
+    {
+        _playerFinishGate = canAnnounce;
+    }
+
+    // オンライン対戦用。racerObjectの参加者を、finishTime（GOからの秒数）でゴールしたことにする。順位はタイム順に並べ直す。
+    // まだゴールしていなければRacerFinishedを出す。ゴール済みならタイムだけ直す（画面上のゴールは通信の分だけ遅れて見えるため）。
+    public void ConfirmRacerFinish(GameObject racerObject, float finishTime)
+    {
+        if (!_isInitialized || racerObject == null)
+        {
+            return;
+        }
+
+        foreach (RacerEntry entry in _entries)
+        {
+            if (!(entry.Racer is Component component) || component.gameObject != racerObject)
+            {
+                continue;
+            }
+
+            RacerData data = entry.Data;
+            bool wasFinished = data.IsFinished;
+            data.IsFinished = true;
+            data.FinishTime = finishTime;
+            data.CourseProgress = 1f;
+            _progressTracker.UpdateRanking(_entries);
+
+            if (!wasFinished)
+            {
+                RacerFinished?.Invoke(data);
+            }
+
+            Log($"ゴールを確定 {data.DisplayName} {data.CurrentRank}位 タイム {finishTime:F2}秒");
+            return;
+        }
+
+        Debug.LogWarning($"RaceManager: ConfirmRacerFinish：{racerObject.name} は参加者ではありません", racerObject);
     }
 
     // InitializeはLifetimeScopeのAwake内で呼ばれ、CourseSplineの距離テーブルがまだ無い可能性があるため、
@@ -452,7 +563,7 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
         // カウントダウン中のDebug HUD・UI用に、配置直後の進行度と順位を出しておく。
         _progressTracker.UpdateProgress(_entries);
         _progressTracker.UpdateRanking(_entries);
-        _lastPlayerRank = _playerEntry.Data.CurrentRank;
+        _lastPlayerRank = _playerEntry != null ? _playerEntry.Data.CurrentRank : 0;
     }
 
     // ゴール済みのRacerに、停止用の速度の倍率を渡す（実際の停止はRacer側が行う）。
@@ -486,6 +597,7 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
     }
 
     // ゴール判定 → 順位更新 → ゴールの通知の順にし、RacerFinishedを受け取る側で確定した順位を読めるようにする。
+    // Playerのゴールの通知を待たせる条件（SetPlayerFinishGate）があれば、Playerの通知だけ、条件がそろうまで後回しにする。
     private void CheckFinish()
     {
         _newlyFinished.Clear();
@@ -494,14 +606,43 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
 
         foreach (RacerData data in _newlyFinished)
         {
+            if (data.IsPlayer && _playerFinishGate != null)
+            {
+                _pendingPlayerFinish = data;
+                Log($"ゴール {data.DisplayName} タイム {data.FinishTime:F2}秒（順位の確定を待つ）");
+                continue;
+            }
+
             RacerFinished?.Invoke(data);
             Log($"ゴール {data.DisplayName} {data.CurrentRank}位 タイム {data.FinishTime:F2}秒");
         }
+
+        AnnouncePendingPlayerFinish();
+    }
+
+    // 後回しにしたPlayerのゴールを、条件がそろったら通知する（その前に、ConfirmRacerFinishで直されたタイムで順位を並べ直す）。
+    private void AnnouncePendingPlayerFinish()
+    {
+        if (_pendingPlayerFinish == null || (_playerFinishGate != null && !_playerFinishGate()))
+        {
+            return;
+        }
+
+        RacerData data = _pendingPlayerFinish;
+        _pendingPlayerFinish = null;
+        _progressTracker.UpdateRanking(_entries);
+        RacerFinished?.Invoke(data);
+        Log($"ゴール {data.DisplayName} {data.CurrentRank}位 タイム {data.FinishTime:F2}秒（確定）");
     }
 
     // DummyRacerなどとの順位の入れ替わりを確認するためのログ。
     private void LogPlayerRankChange()
     {
+        if (_playerEntry == null)
+        {
+            return;
+        }
+
         int rank = _playerEntry.Data.CurrentRank;
         if (rank == _lastPlayerRank)
         {
@@ -514,6 +655,12 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
 
     private void CheckRaceEnd()
     {
+        // Playerのゴールを通知する前には終えない（ゴールの演出より先にレース終了が出ないように）。
+        if (_pendingPlayerFinish != null)
+        {
+            return;
+        }
+
         bool isAllFinished = true;
         foreach (RacerEntry entry in _entries)
         {
@@ -524,8 +671,9 @@ public class RaceManager : MonoBehaviour, IInitializable, IStartable, ITickable,
             }
         }
 
-        RacerData playerData = _playerEntry.Data;
-        bool isPlayerFinishDelayElapsed = playerData.IsFinished && ElapsedTime - playerData.FinishTime >= _settings.FinishDelayAfterPlayerGoal;
+        // Playerなし（サーバー）のときは、全員がゴールしたらだけ終える。
+        RacerData playerData = _playerEntry?.Data;
+        bool isPlayerFinishDelayElapsed = playerData != null && playerData.IsFinished && ElapsedTime - playerData.FinishTime >= _settings.FinishDelayAfterPlayerGoal;
 
         if (!isAllFinished && !isPlayerFinishDelayElapsed)
         {

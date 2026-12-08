@@ -34,6 +34,28 @@ public class RankImageView : MonoBehaviour
     // 一度trueになったら、ポーズ復帰時の再カウントダウン中も表示を続ける。
     private bool _hasRaceStarted;
 
+    // 外から一時的に隠しているか（オンライン対戦で、ゴールの手前から順位が確定するまで。NetworkRaceBootstrapperから）。
+    private bool _isSuppressed;
+
+    // trueの間は順位を隠す。falseに戻すと、その時点の順位で出し直す。
+    public void SetSuppressed(bool isSuppressed)
+    {
+        if (_isSuppressed == isSuppressed)
+        {
+            return;
+        }
+
+        _isSuppressed = isSuppressed;
+        if (isSuppressed)
+        {
+            HideAll();
+        }
+
+        // 次のLateUpdateで必ず描き直す
+        _previousRank = -1;
+        _previousRacerCount = -1;
+    }
+
     private void Awake()
     {
         // レース開始（カウントダウン終了）までは何も表示しない
@@ -73,6 +95,11 @@ public class RankImageView : MonoBehaviour
             _hasRaceStarted = true;
         }
 
+        if (_isSuppressed)
+        {
+            return;
+        }
+
         int currentRank = _raceManager.PlayerData.CurrentRank;
         int racerCount = _raceManager.Racers.Count;
         if (currentRank == _previousRank && racerCount == _previousRacerCount)
@@ -96,6 +123,24 @@ public class RankImageView : MonoBehaviour
         if (!rankShown && _totalImage != null)
         {
             _totalImage.enabled = false;
+        }
+    }
+
+    private void HideAll()
+    {
+        if (_rankImage != null)
+        {
+            _rankImage.enabled = false;
+        }
+
+        if (_totalImage != null)
+        {
+            _totalImage.enabled = false;
+        }
+
+        if (_separator != null)
+        {
+            _separator.SetActive(false);
         }
     }
 

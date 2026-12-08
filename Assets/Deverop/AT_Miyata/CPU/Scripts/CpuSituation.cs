@@ -114,7 +114,7 @@ public class CpuSituation
     // 少し先（難易度のCurveCheckDistance）のコースが、今の向きからどれだけ曲がっているか（度）。
     public float CurveAngleAhead { get; set; }
 
-    // Playerとの前後の差（m）。＋＝Playerが前。HasPlayerがfalseなら0。
+    // Playerとの前後の差（m）。＋＝Playerが前。HasPlayerがfalseなら0。人が複数いるとき（オンライン）は先頭の人との差。
     public bool HasPlayer { get; set; }
 
     public float GapToPlayer { get; set; }

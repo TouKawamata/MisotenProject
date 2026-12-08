@@ -8,6 +8,8 @@ using UnityEngine.UI;
 //     シーンをまたぐため、このオブジェクトを DontDestroyOnLoad にし、明け切ったら自分を消す（GameScene 側には何も置かなくてよい）。
 //     Entry のシーンの読み込みはここだけで行う（EntryTrackingFlow もこれを呼ぶ）。
 // マテリアルが無くて覆えないときは、すぐに覆い切った扱いにする（見た目が出なくても遷移は止まらない）。
+// オンライン対戦：HoldReveal() で明けるのを止められる（相手を待つ間は真っ黒のままにする。NetworkRaceStartGate が使う）。
+//   ReleaseReveal() で止めた数が0に戻ったら、そこから _revealDelay 秒後に明け始める。
 // キーボードは読まない（テスト用の K：覆う／C：戻す は EntryTestInput から Cover()・ResetTransition() を呼ぶ）。
 // 時間は unscaledDeltaTime。読み込み直後などの長いフレームで演出が飛ばないように、1フレームで進む時間に上限（_maxDeltaTime）を付けている。
 public class ScreenTransition : MonoBehaviour {
@@ -60,6 +62,8 @@ public class ScreenTransition : MonoBehaviour {
 	// 覆い切ったらシーンを移るか、移る先
 	private bool _loadAfterCover;
 	private string _sceneToLoad;
+	// 明けるのを止めている数（HoldReveal と ReleaseReveal）
+	private int _revealHoldCount;
 
 	// 今の状態
 	public TransitionState State { get; private set; } = TransitionState.Idle;
@@ -77,6 +81,28 @@ public class ScreenTransition : MonoBehaviour {
 		if (_materialInstance != null) {
 			Destroy(_materialInstance);
 		}
+	}
+
+	// シーンを移っている途中（読み込み中・明けるのを待っている）のトランジションを探す。無ければ null。
+	// 読み込んだ先のシーンの Awake から呼ぶと、まだ明けていないものが見つかる。
+	public static ScreenTransition FindBeforeReveal() {
+		foreach (ScreenTransition transition in FindObjectsByType<ScreenTransition>(FindObjectsSortMode.None)) {
+			// 判定：まだ明け始めていないか
+			if (transition.State == TransitionState.Loading || transition.State == TransitionState.WaitingReveal) {
+				return transition;
+			}
+		}
+		return null;
+	}
+
+	// 明けるのを止める（真っ黒のまま）。止めた側は必ず ReleaseReveal() を呼ぶ。
+	public void HoldReveal() {
+		_revealHoldCount++;
+	}
+
+	// HoldReveal() で止めたのを1つ戻す。全部戻ったら、_revealDelay 秒後に明け始める。
+	public void ReleaseReveal() {
+		_revealHoldCount = Mathf.Max(0, _revealHoldCount - 1);
 	}
 
 	// 覆い始める（シーンは移らない。覆い切ったら IsCovered）。シーンを移っている最中は何もしない。
@@ -181,8 +207,14 @@ public class ScreenTransition : MonoBehaviour {
 		}
 	}
 
-	// 明けるのを待っている：_revealDelay 秒たったら明け始める。
+	// 明けるのを待っている：_revealDelay 秒たったら明け始める。止められている間は待ち続ける（止めが外れてから数え直す）。
 	private void UpdateWaitingReveal() {
+		// 判定：明けるのを止められているか
+		if (_revealHoldCount > 0) {
+			_stateTime = 0f;
+			return;
+		}
+
 		// 判定：待ち時間が過ぎたか
 		if (_stateTime >= _revealDelay) {
 			SetState(TransitionState.Revealing);
