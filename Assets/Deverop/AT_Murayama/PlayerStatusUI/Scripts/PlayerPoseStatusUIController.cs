@@ -159,6 +159,9 @@ namespace AT_Murayama.PlayerStatusUI
         [Tooltip("ONのとき、カウントダウン終了（GO）までとプレイヤーのゴール後は状態UIを非表示にします（RaceManagerが存在するシーンのみ有効）")]
         [SerializeField] private bool _hideOutsideRacing = true;
 
+        [Tooltip("ONのとき、レースの途中の再開カウントダウン（ポーズからの復帰・チュートリアルの区間の開始など）の間は消さずに出したままにします（ブースト・シールドのゲージ表示と揃える）。OFFなら、その間も非表示にします")]
+        [SerializeField] private bool _keepVisibleDuringResumeCountdown = true;
+
         [Header("2. 3Dキャラクターモデル ＆ ポーズプリセットデータ")]
         [Tooltip("UIに表示するボーン入りキャラクターモデルプレハブ（未指定時は Assets/TeamResources/Art/Models/born model.fbx を自動ロード）")]
         [SerializeField] private GameObject _characterModelPrefab;
@@ -1104,7 +1107,8 @@ namespace AT_Murayama.PlayerStatusUI
             }
 
             IReadOnlyRacerData playerData = _raceManager.PlayerData;
-            return _raceManager.State == ERaceState.Racing && playerData != null && !playerData.IsFinished;
+            bool isRacing = _raceManager.State == ERaceState.Racing || (_keepVisibleDuringResumeCountdown && _raceManager.IsResumeCountdownRunning);
+            return isRacing && playerData != null && !playerData.IsFinished;
         }
 
         private void SetStatusUIVisualsActive(bool active)
