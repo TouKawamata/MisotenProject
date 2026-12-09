@@ -18359,6 +18359,10 @@ PrefabInstance:
       propertyPath: _raceManager
       value: 
       objectReference: {fileID: 1756386251}
+    - target: {fileID: 5140467670317922624, guid: 3a4418e54d58ad145a298145c78696f1, type: 3}
+      propertyPath: '_numberSprites.Array.data[0]'
+      value: 
+      objectReference: {fileID: 778703413, guid: dabbb8bb1348c7c40a09a775f9019785, type: 3}
     - target: {fileID: 7317492797753089759, guid: 3a4418e54d58ad145a298145c78696f1, type: 3}
       propertyPath: _raceManager
       value: 
@@ -24112,7 +24116,7 @@ MonoBehaviour:
   _overallOpacity: 1
   _camera: {fileID: 0}
   _tintColor: {r: 0.3, g: 0.8, b: 1, a: 0.06}
-  _tintStart: 0.6
+  _tintStart: 1
   _smudgeColor: {r: 0.85, g: 0.9, b: 0.95, a: 0.08}
   _smudgeScale: 3
   _smudgeThreshold: 0.45
@@ -24180,15 +24184,23 @@ MonoBehaviour:
   _overallOpacity: 1
   _vignetteColor: {r: 0, g: 0, b: 0, a: 1}
   _vignetteIntensity: 0.6
-  _vignetteRadius: 0.75
+  _vignetteRadius: 0.406
   _vignetteSoftness: 0.6
   _vignetteHorizontalScale: 0.85
   _vignetteVerticalScale: 1.15
+  _shape: 1
   _frameColor: {r: 0.02, g: 0.02, b: 0.03, a: 0.9}
   _frameInsetHorizontal: 0.02
   _frameInsetVertical: 0.03
   _frameCornerRadius: 0.35
   _frameSoftness: 0.04
+  _shapeTopTipHeight: 0.32
+  _shapeTopCornerHeight: 0.64
+  _shapeSideX: 0.8
+  _shapeTaperHeight: -0.1
+  _shapeBottomHalfWidth: 0.5
+  _shapeBottomHeight: -0.5
+  _shapeCornerRadius: 0.04
   _rimColor: {r: 0.4, g: 0.85, b: 1, a: 0.25}
   _rimWidth: 0.006
 --- !u!4 &1269491031
@@ -24213,7 +24225,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1269491024}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: edfc777e30b201443b633e7c94c7da33, type: 3}
   m_Name: 
@@ -24226,9 +24238,6 @@ MonoBehaviour:
   _hudLayer: 31
   _rendererName: HelmetHud_Renderer
   _resolutionScale: 1
-  _curveX: 0.12
-  _curveY: 0.06
-  _sideShrink: 0.08
   _scale: 1
   _edgeFade: 0.25
   _opacity: 1

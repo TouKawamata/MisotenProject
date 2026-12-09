@@ -4,9 +4,9 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
-// HUD をバイザーの内側の曲面に映したように見せる。
+// HUD をバイザーの内側に映したように見せる。
 // 指定した Canvas（RaceHUD など）を再生中だけ Screen Space - Camera に切り替え、HUD 専用のカメラで RenderTexture に描く。
-// その画像を、専用の Overlay の Canvas に曲げて貼る。外の景色用のエフェクト（#2 歪み・#3 色収差など）はかからず、壁にもめり込まない。
+// その画像を、専用の Overlay の Canvas に貼る（曲げる計算は軽くするためにやめた。#20 で HUD を傾けるときの土台にする）。外の景色用のエフェクト（#2 歪み・#3 色収差など）はかからず、壁にもめり込まない。
 // HUD 専用のカメラは HelmetHud_Renderer（Renderer Feature なし）で描くので、画面全体のエフェクト（ノイズ・集中線など）もかからない。
 //   ※ HelmetHud_Renderer を、使っている URP Asset（PC_RPAsset）の Renderer List に入れておく必要がある。
 // HUD の Canvas は専用の Layer に移し、ほかのカメラには映らないようにする。止めると元に戻す。Prefab は変えない。
@@ -16,7 +16,7 @@ public class HelmetHudVisorProjection : MonoBehaviour {
 	[SerializeField] private Shader _shader;
 	[Tooltip("バイザーに映す Canvas の一覧（RaceHUD など）。Screen Space - Overlay のものを入れる")]
 	[SerializeField] private List<Canvas> _targets = new List<Canvas>();
-	[Tooltip("曲げた HUD を貼る Canvas の描画順（大きいほど手前）。HelmetVisorReflection（-90）より手前、ポーズメニュー（200）より奥にする")]
+	[Tooltip("HUD を貼る Canvas の描画順（大きいほど手前）。HelmetVisorReflection（-90）より手前、ポーズメニュー（200）より奥にする")]
 	[SerializeField] private int _sortingOrder = -50;
 
 	[Header("HUD 専用のカメラ")]
@@ -24,16 +24,10 @@ public class HelmetHudVisorProjection : MonoBehaviour {
 	[SerializeField, Range(0, 31)] private int _hudLayer = 31;
 	[Tooltip("HUD 専用のカメラで使う Renderer の名前。URP Asset の Renderer List から探す。見つからなければ通常の Renderer で描く（画面全体のエフェクトが HUD にもかかる）")]
 	[SerializeField] private string _rendererName = "HelmetHud_Renderer";
-	[Tooltip("HUD を描く画像の解像度（画面の何倍か）。曲げたときに文字がぼやけるなら上げる")]
+	[Tooltip("HUD を描く画像の解像度（画面の何倍か）。文字がぼやけるなら上げる")]
 	[SerializeField, Range(0.5f, 2f)] private float _resolutionScale = 1f;
 
-	[Header("曲がり方")]
-	[Tooltip("横の曲がり。大きいほど左右の端の HUD が縮み、回り込んで見える。0 で曲がらない")]
-	[SerializeField, Range(0f, 1f)] private float _curveX = 0.12f;
-	[Tooltip("縦の曲がり。大きいほど上下の端の HUD が縮む。0 で曲がらない")]
-	[SerializeField, Range(0f, 1f)] private float _curveY = 0.06f;
-	[Tooltip("左右の端ほど縦にも縮める量。横の表示が奥へ向いて見える。0 で使わない")]
-	[SerializeField, Range(0f, 0.5f)] private float _sideShrink = 0.08f;
+	[Header("大きさ")]
 	[Tooltip("HUD 全体の大きさ。1 で画面いっぱい。1 より小さいと内側に寄る")]
 	[SerializeField, Range(0.5f, 1.5f)] private float _scale = 1f;
 
@@ -51,9 +45,6 @@ public class HelmetHudVisorProjection : MonoBehaviour {
 		public List<KeyValuePair<GameObject, int>> Layers;
 	}
 
-	private static readonly int CurveXId = Shader.PropertyToID("_CurveX");
-	private static readonly int CurveYId = Shader.PropertyToID("_CurveY");
-	private static readonly int SideShrinkId = Shader.PropertyToID("_SideShrink");
 	private static readonly int ScaleId = Shader.PropertyToID("_Scale");
 	private static readonly int EdgeFadeId = Shader.PropertyToID("_EdgeFade");
 
@@ -309,9 +300,6 @@ public class HelmetHudVisorProjection : MonoBehaviour {
 		if (_material == null) {
 			return;
 		}
-		_material.SetFloat(CurveXId, _curveX);
-		_material.SetFloat(CurveYId, _curveY);
-		_material.SetFloat(SideShrinkId, _sideShrink);
 		_material.SetFloat(ScaleId, _scale);
 		_material.SetFloat(EdgeFadeId, _edgeFade);
 		if (_image != null) {

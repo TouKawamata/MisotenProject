@@ -27,7 +27,15 @@ public class HelmetVisorOverlay : MonoBehaviour {
 	[Tooltip("上下の効きの強さ。左右より大きくすると、上下が強く暗くなる（ヘルメットらしさが出る）")]
 	[SerializeField, Range(0.3f, 2f)] private float _vignetteVerticalScale = 1.15f;
 
+	// のぞき窓の形
+	public enum VisorShape {
+		[InspectorName("角の丸い四角")] RoundedBox,
+		[InspectorName("キャラの形")] Character,
+	}
+
 	[Header("バイザーの縁取り（ヘルメットのフレーム）")]
+	[Tooltip("のぞき窓の形。角の丸い四角は「太さ」「角の丸み」、キャラの形は下の「キャラの形」の値で決まる")]
+	[SerializeField] private VisorShape _shape = VisorShape.Character;
 	[Tooltip("フレームの色。アルファがフレームの濃さ")]
 	[SerializeField] private Color _frameColor = new Color(0.02f, 0.02f, 0.03f, 0.9f);
 	[Tooltip("左右のフレームの太さ（画面の高さを1とした割合）")]
@@ -38,6 +46,22 @@ public class HelmetVisorOverlay : MonoBehaviour {
 	[SerializeField, Range(0f, 0.5f)] private float _frameCornerRadius = 0.35f;
 	[Tooltip("フレームの境目のぼかし幅（画面の高さを1とした割合）")]
 	[SerializeField, Range(0.001f, 0.2f)] private float _frameSoftness = 0.04f;
+
+	[Header("キャラの形（画面の高さを1、中心を0とした値。上が＋。16:9 だと画面の左右の端は ±0.89）")]
+	[Tooltip("上の真ん中のV字の先端の高さ。小さいほど深く食い込む（画面の一番上は 0.5）")]
+	[SerializeField, Range(-0.5f, 1f)] private float _shapeTopTipHeight = 0.32f;
+	[Tooltip("左右の上の角の高さ。Vの先端より高いほど、上の辺が斜めになる")]
+	[SerializeField, Range(-0.5f, 1.5f)] private float _shapeTopCornerHeight = 0.64f;
+	[Tooltip("横の辺の位置（中心からの距離）")]
+	[SerializeField, Range(0f, 1.5f)] private float _shapeSideX = 0.80f;
+	[Tooltip("横の辺が内側へすぼまり始める高さ")]
+	[SerializeField, Range(-1f, 0.5f)] private float _shapeTaperHeight = -0.10f;
+	[Tooltip("底の幅の半分（中心からの距離）。横の辺より小さいほど下がすぼまる")]
+	[SerializeField, Range(0f, 1.5f)] private float _shapeBottomHalfWidth = 0.50f;
+	[Tooltip("底の高さ（画面の一番下は -0.5）")]
+	[SerializeField, Range(-1f, 0f)] private float _shapeBottomHeight = -0.50f;
+	[Tooltip("出っ張った角の丸み。のぞき窓はこの分だけ外へ広がる")]
+	[SerializeField, Range(0f, 0.3f)] private float _shapeCornerRadius = 0.04f;
 
 	[Header("縁の光（バイザーのふち）")]
 	[Tooltip("のぞき窓の縁に沿って光る線の色。アルファが濃さ。0で消える")]
@@ -55,6 +79,11 @@ public class HelmetVisorOverlay : MonoBehaviour {
 	private static readonly int FrameInsetId = Shader.PropertyToID("_FrameInset");
 	private static readonly int FrameCornerRadiusId = Shader.PropertyToID("_FrameCornerRadius");
 	private static readonly int FrameSoftnessId = Shader.PropertyToID("_FrameSoftness");
+	private static readonly int FrameShapeId = Shader.PropertyToID("_FrameShape");
+	private static readonly int ShapeTopId = Shader.PropertyToID("_ShapeTop");
+	private static readonly int ShapeSideId = Shader.PropertyToID("_ShapeSide");
+	private static readonly int ShapeBottomId = Shader.PropertyToID("_ShapeBottom");
+	private static readonly int ShapeCornerRadiusId = Shader.PropertyToID("_ShapeCornerRadius");
 	private static readonly int RimColorId = Shader.PropertyToID("_RimColor");
 	private static readonly int RimWidthId = Shader.PropertyToID("_RimWidth");
 
@@ -139,6 +168,11 @@ public class HelmetVisorOverlay : MonoBehaviour {
 		_material.SetVector(FrameInsetId, new Vector4(_frameInsetHorizontal, _frameInsetVertical, 0f, 0f));
 		_material.SetFloat(FrameCornerRadiusId, _frameCornerRadius);
 		_material.SetFloat(FrameSoftnessId, _frameSoftness);
+		_material.SetFloat(FrameShapeId, _shape == VisorShape.Character ? 1f : 0f);
+		_material.SetVector(ShapeTopId, new Vector4(_shapeTopTipHeight, _shapeTopCornerHeight, 0f, 0f));
+		_material.SetVector(ShapeSideId, new Vector4(_shapeSideX, _shapeTaperHeight, 0f, 0f));
+		_material.SetVector(ShapeBottomId, new Vector4(_shapeBottomHalfWidth, _shapeBottomHeight, 0f, 0f));
+		_material.SetFloat(ShapeCornerRadiusId, _shapeCornerRadius);
 
 		_material.SetColor(RimColorId, _rimColor);
 		_material.SetFloat(RimWidthId, _rimWidth);
