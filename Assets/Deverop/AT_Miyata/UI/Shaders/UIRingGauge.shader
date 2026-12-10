@@ -47,7 +47,8 @@ Shader "UI/AT_Miyata/RingGauge"
         Lighting Off
         ZWrite Off
         ZTest [unity_GUIZTestMode]
-        Blend SrcAlpha OneMinusSrcAlpha
+        // アルファは One OneMinusSrcAlpha で重ねる（透明な RenderTexture に描いたとき、乗算済みアルファとして正しい濃さが残るように。ヘルメットHUD用）
+        Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
         ColorMask [_ColorMask]
 
         Pass
