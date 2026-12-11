@@ -10,6 +10,8 @@ public class JammerProfile : ScriptableObject
     [SerializeField] private int _maxAmmo = 3;
     [Tooltip("撃ってから、次に撃てるようになるまでの秒数")]
     [SerializeField] private float _fireInterval = 1f;
+    [Tooltip("撃つ操作をしてから、弾が出るまでの秒数。発射のアニメーション（Attack）で右腕が伸び切る時刻に合わせる。0ならすぐ出る")]
+    [SerializeField] private float _fireDelay = 0f;
     [Tooltip("弾が1発回復するまでの秒数。最大数より少ない間だけ進み、撃ってもリセットしない")]
     [SerializeField] private float _reloadDuration = 5f;
 
@@ -24,6 +26,10 @@ public class JammerProfile : ScriptableObject
     [SerializeField] private float _hitRadius = 2.5f;
     [Tooltip("撃ったレーサーの中心から、弾を出す位置までの前方の距離（m）")]
     [SerializeField] private float _spawnForwardOffset = 3f;
+    [Tooltip("撃ったレーサーの中心から、弾を出す位置までの左右の距離（m）。プラスで右、マイナスで左")]
+    [SerializeField] private float _spawnRightOffset = 0f;
+    [Tooltip("撃ったレーサーの中心から、弾を出す位置までの上下の距離（m）。プラスで上、マイナスで下")]
+    [SerializeField] private float _spawnUpOffset = 0f;
 
     [Header("軌道")]
     [Tooltip("コースに沿って飛ぶときに、どれだけ先のコース上の点へ向かうか（m）")]
@@ -39,6 +45,8 @@ public class JammerProfile : ScriptableObject
 
     public float FireInterval => Mathf.Max(0f, _fireInterval);
 
+    public float FireDelay => Mathf.Max(0f, _fireDelay);
+
     public float ReloadDuration => Mathf.Max(0f, _reloadDuration);
 
     public JammerProjectile ProjectilePrefab => _projectilePrefab;
@@ -50,6 +58,10 @@ public class JammerProfile : ScriptableObject
     public float HitRadius => Mathf.Max(0f, _hitRadius);
 
     public float SpawnForwardOffset => _spawnForwardOffset;
+
+    public float SpawnRightOffset => _spawnRightOffset;
+
+    public float SpawnUpOffset => _spawnUpOffset;
 
     public float CourseLookAhead => Mathf.Max(0f, _courseLookAhead);
 

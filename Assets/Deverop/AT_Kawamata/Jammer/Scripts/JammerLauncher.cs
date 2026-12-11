@@ -5,7 +5,8 @@ using UnityEngine;
 // 残弾・発射間隔・再装填を管理し、入力の「撃つ」（IRaceInput.JammerPressed。キーボードはQ）で、今の種類（Typesのうち選んでいるもの）の弾を標的へ撃つ。
 // ・レーサーを狙う種類：自分より順位が高いレーサーのうち、コース上の距離が一番近いレーサー（ゴール済みは除く）
 // ・リングを狙う種類：シーンの加速リング（JammerTargetRegistry）のうち、自分より前にある一番近い、まだ減速リングになっていないもの
-// 標的がいなければ撃たない（弾は減らない）。弾は1発ずつ回復する（最大数より少ない間だけタイマーが進み、撃ってもリセットしない）。
+// 撃つ操作で残弾を減らして構えに入り（発射のアニメーションは残弾の減りを見て始まる）、JammerProfileのFireDelay後に弾を出す。
+// 標的がいなければ撃たない（弾は減らない）。構えている間に標的がいなくなった・スタンした場合は、弾を出さずに残弾を戻す。弾は1発ずつ回復する（最大数より少ない間だけタイマーが進み、撃ってもリセットしない）。
 // 種類の切り替えは、Inspectorのボタン（JammerLauncherEditor）かSelectTypeで行う。
 public class JammerLauncher : MonoBehaviour
 {
@@ -23,6 +24,10 @@ public class JammerLauncher : MonoBehaviour
     private float _fireIntervalTimer;
     private float _reloadElapsed;
     private bool _isInitialized;
+
+    // 構えている弾の種類（構えていなければnull）と、弾が出るまでの残り秒数。
+    private JammerTypeProfile _pendingType;
+    private float _pendingTimer;
 
     public IReadOnlyList<JammerTypeProfile> Types => _types;
 
@@ -42,7 +47,7 @@ public class JammerLauncher : MonoBehaviour
     // UnityEngine.Objectと名前がぶつからないよう、usingは足さずにSystem.Actionと書く。
     public event System.Action<JammerTypeProfile> Fired;
 
-    public bool CanFire => _profile != null && _profile.ProjectilePrefab != null && CurrentType != null && Ammo > 0 && _fireIntervalTimer <= 0f;
+    public bool CanFire => _profile != null && _profile.ProjectilePrefab != null && CurrentType != null && _pendingType == null && Ammo > 0 && _fireIntervalTimer <= 0f;
 
     private void Awake()
     {
@@ -67,6 +72,7 @@ public class JammerLauncher : MonoBehaviour
         Ammo = MaxAmmo;
         _fireIntervalTimer = 0f;
         _reloadElapsed = 0f;
+        _pendingType = null;
         _isInitialized = true;
     }
 
@@ -85,10 +91,38 @@ public class JammerLauncher : MonoBehaviour
         }
 
         TickReload(deltaTime);
+        TickPendingFire(deltaTime, owner, racers, ownerGuide);
 
         if (firePressed)
         {
             TryFire(owner, racers, ownerGuide);
+        }
+    }
+
+    // 構えをやめて、残弾を戻す（スタンしたときなど）。構えていなければ何もしない。
+    public void CancelPendingFire()
+    {
+        if (_pendingType == null)
+        {
+            return;
+        }
+
+        Log($"妨害弾（{_pendingType.DisplayName}）の発射を取りやめた");
+        _pendingType = null;
+        Ammo = Mathf.Min(Ammo + 1, MaxAmmo);
+    }
+
+    private void TickPendingFire(float deltaTime, IReadOnlyRacerData owner, IReadOnlyList<IReadOnlyRacerData> racers, ICourseGuide ownerGuide)
+    {
+        if (_pendingType == null)
+        {
+            return;
+        }
+
+        _pendingTimer -= deltaTime;
+        if (_pendingTimer <= 0f)
+        {
+            ReleasePendingFire(owner, racers, ownerGuide);
         }
     }
 
@@ -118,43 +152,70 @@ public class JammerLauncher : MonoBehaviour
             return;
         }
 
-        if (Ammo <= 0 || _fireIntervalTimer > 0f)
+        if (_pendingType != null || Ammo <= 0 || _fireIntervalTimer > 0f)
         {
             Log($"妨害弾を撃てない（残弾 {Ammo}/{MaxAmmo}、次に撃てるまで {_fireIntervalTimer:F1}秒）");
             return;
         }
 
+        if (!HasTarget(type, owner, racers, ownerGuide))
+        {
+            Log($"妨害弾（{type.DisplayName}）を撃てない（{(type.TargetsRing ? "前に標的のリングが無い" : "自分より順位が高いレーサーがいない")}）");
+            return;
+        }
+
+        Ammo--;
+        _fireIntervalTimer = _profile.FireInterval;
+        _pendingType = type;
+        _pendingTimer = _profile.FireDelay;
+        if (_pendingTimer <= 0f)
+        {
+            ReleasePendingFire(owner, racers, ownerGuide);
+        }
+    }
+
+    private static bool HasTarget(JammerTypeProfile type, IReadOnlyRacerData owner, IReadOnlyList<IReadOnlyRacerData> racers, ICourseGuide ownerGuide)
+    {
+        return type.TargetsRing ? FindRingTarget(owner.Transform, ownerGuide) != null : FindRacerTarget(owner, racers) != null;
+    }
+
+    // 構えていた弾を出す。標的・位置・向きは、弾が出る瞬間のものを使う（構えている間に標的がいなくなったら、残弾を戻す）。
+    private void ReleasePendingFire(IReadOnlyRacerData owner, IReadOnlyList<IReadOnlyRacerData> racers, ICourseGuide ownerGuide)
+    {
+        JammerTypeProfile type = _pendingType;
         Transform ownerTransform = owner.Transform;
         Vector3 forward = ownerTransform.forward;
-        Vector3 position = ownerTransform.position + forward * _profile.SpawnForwardOffset;
+        Vector3 position = ownerTransform.position
+            + forward * _profile.SpawnForwardOffset
+            + ownerTransform.right * _profile.SpawnRightOffset
+            + ownerTransform.up * _profile.SpawnUpOffset;
 
         if (type.TargetsRing)
         {
-            IJammerTarget ring = FindRingTarget(ownerTransform.position, ownerGuide != null ? ownerGuide.GetForward(ownerTransform.position) : forward);
+            IJammerTarget ring = FindRingTarget(ownerTransform, ownerGuide);
             if (ring == null)
             {
-                Log($"妨害弾（{type.DisplayName}）を撃てない（前に標的のリングが無い）");
+                CancelPendingFire();
                 return;
             }
 
             CreateProjectile(position, forward).LaunchAtObject(_profile, type, owner, ring, ownerGuide, forward);
-            Log($"妨害弾（{type.DisplayName}）を発射 標的 {(ring as Object)?.name} 残弾 {Ammo - 1}/{MaxAmmo}");
+            Log($"妨害弾（{type.DisplayName}）を発射 標的 {(ring as Object)?.name} 残弾 {Ammo}/{MaxAmmo}");
         }
         else
         {
             IReadOnlyRacerData target = FindRacerTarget(owner, racers);
             if (target == null)
             {
-                Log($"妨害弾（{type.DisplayName}）を撃てない（自分より順位が高いレーサーがいない）");
+                CancelPendingFire();
                 return;
             }
 
             CreateProjectile(position, forward).LaunchAtRacer(_profile, type, owner, target, racers, ownerGuide, forward);
-            Log($"妨害弾（{type.DisplayName}）を発射 標的 {target.DisplayName} 残弾 {Ammo - 1}/{MaxAmmo}");
+            Log($"妨害弾（{type.DisplayName}）を発射 標的 {target.DisplayName} 残弾 {Ammo}/{MaxAmmo}");
         }
 
-        Ammo--;
-        _fireIntervalTimer = _profile.FireInterval;
+        _pendingType = null;
         Fired?.Invoke(type);
     }
 
@@ -188,8 +249,10 @@ public class JammerLauncher : MonoBehaviour
     }
 
     // シーンの加速リングのうち、自分より前（コースの前向きに対して前方）にあり、一番近い、妨害弾を受けられるもの。いなければnull。
-    private static IJammerTarget FindRingTarget(Vector3 position, Vector3 courseForward)
+    private static IJammerTarget FindRingTarget(Transform ownerTransform, ICourseGuide ownerGuide)
     {
+        Vector3 position = ownerTransform.position;
+        Vector3 courseForward = ownerGuide != null ? ownerGuide.GetForward(position) : ownerTransform.forward;
         IJammerTarget nearest = null;
         float nearestSqrDistance = float.MaxValue;
 
