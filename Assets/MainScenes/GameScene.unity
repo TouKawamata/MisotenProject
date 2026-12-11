@@ -38787,6 +38787,18 @@ PrefabInstance:
       propertyPath: _fieldOfViewKickStrength
       value: 1
       objectReference: {fileID: 0}
+    - target: {fileID: 3157204486920175538, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: _screenNoise
+      value: 
+      objectReference: {fileID: 993052317}
+    - target: {fileID: 3157204486920175538, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: _ringPostProcess
+      value: 
+      objectReference: {fileID: 1770399910}
+    - target: {fileID: 3157204486920175538, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
+      propertyPath: _screenNoisePresetName
+      value: "\u5019\u88DC\uFF12"
+      objectReference: {fileID: 0}
     - target: {fileID: 4209057477350365912, guid: 9a6b5c34792bcb14d8b2ce2ca7da4f73, type: 3}
       propertyPath: _radialBlur
       value: 

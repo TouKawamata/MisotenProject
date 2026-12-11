@@ -50,6 +50,25 @@ namespace AT_Murayama.SpeedRingPostProcess
     }
 
     /// <summary>
+    /// 色だけをまとめたもの。リング以外の演出（妨害弾など）が、リングと同じ見た目を別の色で出すときに使う。
+    /// </summary>
+    [Serializable]
+    public struct SpeedRingColorSet
+    {
+        [Tooltip("外周ビネットの色（Alphaはビネットの濃さ）")]
+        [ColorUsage(true, false)]
+        public Color vignetteColor;
+
+        [Tooltip("ストリーク（縦に流れる線）のメイン色")]
+        [ColorUsage(false, true)]
+        public Color patternColor;
+
+        [Tooltip("ストリークの先端・粒子の色")]
+        [ColorUsage(false, true)]
+        public Color accentColor;
+    }
+
+    /// <summary>
     /// 案A（スタンダード・ストリーム）用のビジュアル調整パラメータ。
     /// 加速用・減速用それぞれで色・ビネット・ストリーク・通過インパクトを独立調整可能。
     /// </summary>
