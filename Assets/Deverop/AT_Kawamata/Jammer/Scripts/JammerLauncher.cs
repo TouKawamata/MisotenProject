@@ -6,6 +6,7 @@ using UnityEngine;
 // ・レーサーを狙う種類：自分より順位が高いレーサーのうち、コース上の距離が一番近いレーサー（ゴール済みは除く）
 // ・リングを狙う種類：シーンの加速リング（JammerTargetRegistry）のうち、自分より前にある一番近い、まだ減速リングになっていないもの
 // 撃つ操作で残弾を減らして構えに入り（発射のアニメーションは残弾の減りを見て始まる）、JammerProfileのFireDelay後に弾を出す。
+// Warning Duration（予告）があるときは、操作してすぐは残弾を減らさず、弾が出るFireDelay前になってから減らして構えに入る。
 // 標的がいなければ撃たない（弾は減らない）。構えている間に標的がいなくなった・スタンした場合は、弾を出さずに残弾を戻す。弾は1発ずつ回復する（最大数より少ない間だけタイマーが進み、撃ってもリセットしない）。
 // 種類の切り替えは、Inspectorのボタン（JammerLauncherEditor）かSelectTypeで行う。
 public class JammerLauncher : MonoBehaviour
@@ -18,6 +19,11 @@ public class JammerLauncher : MonoBehaviour
     [Tooltip("今の種類（Typesの番号）")]
     [SerializeField] private int _currentTypeIndex;
 
+    [Header("予告")]
+    [Tooltip("撃つ操作をしてから弾が出るまでの、予告の秒数（CPU用。この間、狙われたPlayerの画面に「！」が出る）。JammerProfileのFire Delayより短いとき（0など）は、予告なしでFire Delay後に出る")]
+    [Min(0f)]
+    [SerializeField] private float _warningDuration = 0f;
+
     [Header("デバッグ")]
     [SerializeField] private bool _showDebugLogs = true;
 
@@ -28,6 +34,9 @@ public class JammerLauncher : MonoBehaviour
     // 構えている弾の種類（構えていなければnull）と、弾が出るまでの残り秒数。
     private JammerTypeProfile _pendingType;
     private float _pendingTimer;
+
+    // 構えている弾の分の残弾を、もう減らしたか（予告の間はまだ減らさない）。
+    private bool _isPendingAmmoSpent;
 
     public IReadOnlyList<JammerTypeProfile> Types => _types;
 
@@ -42,11 +51,20 @@ public class JammerLauncher : MonoBehaviour
     // 次の1発が回復するまでの残り秒数。満タンなら0。
     public float ReloadRemainingTime => _profile != null && Ammo < MaxAmmo ? Mathf.Max(0f, _profile.ReloadDuration - _reloadElapsed) : 0f;
 
-    // 今撃てるか（残弾があり、発射間隔が過ぎていて、種類・弾のプレハブが設定されている）。標的がいるかは含めない。CPUの判断が読む。
+    // 次の1発の回復の進み（0～1）。満タンなら0。残弾のUIが読む。
+    public float ReloadProgress => _profile != null && _profile.ReloadDuration > 0f && Ammo < MaxAmmo ? Mathf.Clamp01(_reloadElapsed / _profile.ReloadDuration) : 0f;
+
+    // 弾を出す前の、予告・構えの間か。
+    public bool IsFirePending => _pendingType != null;
+
+    // 予告・構えの間に狙っているレーサー。構えていない・リングを狙っている・標的がいないときはnull。警告のUIが読む。
+    public IReadOnlyRacerData PendingTarget { get; private set; }
+
     // 弾を撃った瞬間（標的がいなくて撃てなかったときは出ない）。引数は弾の種類。発射音などの演出に使う。
     // UnityEngine.Objectと名前がぶつからないよう、usingは足さずにSystem.Actionと書く。
     public event System.Action<JammerTypeProfile> Fired;
 
+    // 今撃てるか（残弾があり、発射間隔が過ぎていて、種類・弾のプレハブが設定されている）。標的がいるかは含めない。CPUの判断が読む。
     public bool CanFire => _profile != null && _profile.ProjectilePrefab != null && CurrentType != null && _pendingType == null && Ammo > 0 && _fireIntervalTimer <= 0f;
 
     private void Awake()
@@ -72,7 +90,7 @@ public class JammerLauncher : MonoBehaviour
         Ammo = MaxAmmo;
         _fireIntervalTimer = 0f;
         _reloadElapsed = 0f;
-        _pendingType = null;
+        ClearPendingFire();
         _isInitialized = true;
     }
 
@@ -108,8 +126,19 @@ public class JammerLauncher : MonoBehaviour
         }
 
         Log($"妨害弾（{_pendingType.DisplayName}）の発射を取りやめた");
+        if (_isPendingAmmoSpent)
+        {
+            Ammo = Mathf.Min(Ammo + 1, MaxAmmo);
+        }
+
+        ClearPendingFire();
+    }
+
+    private void ClearPendingFire()
+    {
         _pendingType = null;
-        Ammo = Mathf.Min(Ammo + 1, MaxAmmo);
+        _isPendingAmmoSpent = false;
+        PendingTarget = null;
     }
 
     private void TickPendingFire(float deltaTime, IReadOnlyRacerData owner, IReadOnlyList<IReadOnlyRacerData> racers, ICourseGuide ownerGuide)
@@ -120,6 +149,24 @@ public class JammerLauncher : MonoBehaviour
         }
 
         _pendingTimer -= deltaTime;
+        PendingTarget = _pendingType.TargetsRing ? null : FindRacerTarget(owner, racers);
+
+        if (!_isPendingAmmoSpent)
+        {
+            // 予告の間に標的がいなくなったら、その場でやめる。
+            if (!HasTarget(_pendingType, owner, racers, ownerGuide))
+            {
+                CancelPendingFire();
+                return;
+            }
+
+            if (_pendingTimer <= _profile.FireDelay)
+            {
+                Ammo--;
+                _isPendingAmmoSpent = true;
+            }
+        }
+
         if (_pendingTimer <= 0f)
         {
             ReleasePendingFire(owner, racers, ownerGuide);
@@ -164,14 +211,10 @@ public class JammerLauncher : MonoBehaviour
             return;
         }
 
-        Ammo--;
         _fireIntervalTimer = _profile.FireInterval;
         _pendingType = type;
-        _pendingTimer = _profile.FireDelay;
-        if (_pendingTimer <= 0f)
-        {
-            ReleasePendingFire(owner, racers, ownerGuide);
-        }
+        _pendingTimer = Mathf.Max(_warningDuration, _profile.FireDelay);
+        TickPendingFire(0f, owner, racers, ownerGuide);
     }
 
     private static bool HasTarget(JammerTypeProfile type, IReadOnlyRacerData owner, IReadOnlyList<IReadOnlyRacerData> racers, ICourseGuide ownerGuide)
@@ -215,7 +258,7 @@ public class JammerLauncher : MonoBehaviour
             Log($"妨害弾（{type.DisplayName}）を発射 標的 {target.DisplayName} 残弾 {Ammo}/{MaxAmmo}");
         }
 
-        _pendingType = null;
+        ClearPendingFire();
         Fired?.Invoke(type);
     }
 

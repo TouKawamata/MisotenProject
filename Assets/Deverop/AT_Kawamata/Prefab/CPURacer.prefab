@@ -569,6 +569,7 @@ MonoBehaviour:
   _types:
   - {fileID: 11400000, guid: 065159a1d20bf104a9e4a8d5ba6a09b2, type: 2}
   _currentTypeIndex: 0
+  _warningDuration: 1
   _showDebugLogs: 1
 --- !u!114 &-4873916896732503476
 MonoBehaviour:
