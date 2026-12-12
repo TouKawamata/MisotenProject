@@ -22,7 +22,7 @@ MonoBehaviour:
   _rightCurveClip: {fileID: 7400000, guid: e204e31627d46034ab5a8355ed2a65c6, type: 2}
   _leftCurveClip: {fileID: 7400000, guid: 417fd87b268d04141a90f0cd0b55a57f, type: 2}
   _stunClip: {fileID: 0}
-  _fireClip: {fileID: 0}
+  _fireClip: {fileID: 7400000, guid: 760b8fd7d83fa0e4f8de888b2b3f5de8, type: 2}
   _moveUpClip: {fileID: 0}
   _moveDownClip: {fileID: 0}
   _boostClip: {fileID: 0}
