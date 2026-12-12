@@ -11,6 +11,8 @@ using UnityEngine;
 //   port          ゲームの通信のポート
 //   discoveryPort 自動で探すときの問い合わせのポート
 //   opponentWait  サーバー：相手を待つ秒数（来なければ、来た人だけで始める。空いた枠はCPU）
+//   mode          プレイヤーのPC：起動したときのモード。multi（サーバーにつなぐ）か single（つながない。Entryでキーを押すと切り替えられる）
+//   cpu           サーバー：on（CPUと一緒に走る）か off（CPUなし。プレイヤー2人だけの1v1。相手が来るまでずっと待つ）
 // エディタでは設定ファイルを読まない（Inspector・Multiplayer Play Mode のタグで決める）。
 public static class NetworkLaunchSettings
 {
@@ -24,6 +26,9 @@ public static class NetworkLaunchSettings
         "# role：client（プレイヤーのゲーム用PC）か server（サーバー機）\n" +
         "role = client\n" +
         "\n" +
+        "# mode：プレイヤーのPCの、起動したときのモード。multi（サーバーにつなぐ）か single（1人でCPUと走る）。Entry の間に M キーで切り替えられる\n" +
+        "mode = multi\n" +
+        "\n" +
         "# server：サーバーのIPアドレス。auto なら、同じネットワークのサーバーを自動で探す\n" +
         "server = auto\n" +
         "\n" +
@@ -34,7 +39,10 @@ public static class NetworkLaunchSettings
         "discoveryPort = 7778\n" +
         "\n" +
         "# opponentWait：サーバーが相手を待つ秒数。この秒数たっても来なければ、来た人だけで始める（空いた枠はCPU）\n" +
-        "opponentWait = 15\n";
+        "opponentWait = 15\n" +
+        "\n" +
+        "# cpu：サーバーの設定。off にすると CPU なし（プレイヤー2人だけの1v1）。相手が来るまでずっと待つ（opponentWait は使わない）\n" +
+        "cpu = on\n";
 
     private static Dictionary<string, string> _fileValues;
 
@@ -81,6 +89,50 @@ public static class NetworkLaunchSettings
         }
 
         return float.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float seconds) && seconds >= 0f ? seconds : fallback;
+    }
+
+    // CPUなし（プレイヤー2人だけの1v1）か（-noCpu、設定ファイルの cpu = off / on、fallback の順）。
+    public static bool GetNoCpu(bool fallback)
+    {
+        if (NetworkCommandLine.HasArgument("-noCpu"))
+        {
+            return true;
+        }
+
+        string value = GetFileValue("cpu");
+        if (string.Equals(value, "off", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(value, "on", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return fallback;
+    }
+
+    // 起動したときにシングルプレイ（サーバーにつながない）にするか（-single、設定ファイルの mode = single / multi、fallback の順）。
+    public static bool GetSinglePlay(bool fallback)
+    {
+        if (NetworkCommandLine.HasArgument("-single"))
+        {
+            return true;
+        }
+
+        string value = GetFileValue("mode");
+        if (string.Equals(value, "single", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.Equals(value, "multi", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return fallback;
     }
 
     public static ushort GetDiscoveryPort()
@@ -145,7 +197,7 @@ public static class NetworkLaunchSettings
                 values[key] = value;
             }
 
-            Debug.Log($"NetworkLaunchSettings: 設定ファイルを読みました（{path}）：role={Show(values, "role")}、server={Show(values, "server")}、port={Show(values, "port")}、discoveryPort={Show(values, "discoveryport")}、opponentWait={Show(values, "opponentwait")}");
+            Debug.Log($"NetworkLaunchSettings: 設定ファイルを読みました（{path}）：role={Show(values, "role")}、mode={Show(values, "mode")}、server={Show(values, "server")}、port={Show(values, "port")}、discoveryPort={Show(values, "discoveryport")}、opponentWait={Show(values, "opponentwait")}、cpu={Show(values, "cpu")}");
         }
         catch (Exception exception)
         {

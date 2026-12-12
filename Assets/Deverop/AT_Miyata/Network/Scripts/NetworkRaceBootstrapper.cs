@@ -19,6 +19,8 @@ using UnityEngine.SceneManagement;
 //   プレイヤーのPCは、スタートの時刻と一緒に届く参加者（RaceParticipantMask）を見て、相手の代役を予備のCPUの代役に付け替える。
 //   予備のCPUの番号は、ふつうのCPUの続き（FirstCpu＋ふつうのCPUの数＋来なかった枠の順番）。予備のCPUが無いシーンでは、空いた枠の代役を止める。
 // ・サーバーが自分の入っていないレースをしている（遅れて来た）とき：その回はオフライン（何もしない）。
+// ・CPUなし（プレイヤー2人だけの1v1。サーバーの設定で決まる。2026-12-12）：どの機械でもシーンのCPUを全部止め、CPUの代役も作らない。
+//   相手が来るまでサーバーがずっと待つので、来なかった枠は出ない。
 // ・オンラインでないとき：何もしない（CPUとの通常のレースのまま）。
 // ゴールの順位：代役の画面上の位置は通信の分だけ遅れているので、自分の画面だけでは僅差の順位を決められない。
 //   ・ゴールしたら、ゴールした瞬間のサーバーの時刻を送り、サーバーが順位を確定するまでRaceManagerにゴールの通知（演出・記録）を待たせる。
@@ -276,8 +278,15 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
     // 番号を付けるCPU：RaceManagerのCPUの並び順で、IRacerを持つもの（RaceManagerと同じ数え方。どの機械でも同じ並び）。
     // 全員でMaxOnlineRacers人までにする。超えた分はsparesに入れる（相手が来なかったとき、その枠を走る予備のCPU）。
+    // CPUなし（1v1）なら、どちらも空（呼んだ側が、シーンのCPUを全部止める）。
     private List<GameObject> CollectCpus(List<GameObject> spares)
     {
+        if (_session.IsNoCpu)
+        {
+            Log("CPUなし（プレイヤー2人だけの1v1）のため、シーンのCPUは走らせません");
+            return new List<GameObject>();
+        }
+
         int maxCpus = Mathf.Min(MaxOnlineRacers, NetworkRacerIds.Max) - NetworkSession.MaxPlayers;
         var cpus = new List<GameObject>();
         foreach (GameObject cpu in _raceManager.CpuRacers)

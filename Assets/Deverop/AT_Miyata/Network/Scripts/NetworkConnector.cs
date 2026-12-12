@@ -1,5 +1,6 @@
 using System.Linq;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 // オンライン対戦の接続を、Entryのシーンの中で自動で行う（NetworkConnectorプレハブ。Entryのシーンに置くだけ）。
 // ・プレイヤー：起動すると裏でサーバーへ接続を始め、つながるまで数秒ごとにやり直す。キャリブレーションの間につながる想定。
@@ -12,6 +13,11 @@ using UnityEngine;
 // 接続先は Address・Port。ビルドでは起動オプション（-connect <IP>・-port <番号>）→ 設定ファイル（network.txt）の順で上書きする
 // （NetworkLaunchSettings）。Address が auto なら、同じネットワークのサーバーを自動で探す（NetworkDiscovery）。
 // 表示はOnGUI（仮）。画面の隅に接続の状態を小さく出す（Show Status で消せる）。
+// シングルプレイ／マルチプレイ（2026-12-12）：プレイヤーのPCで、Entryの間に Play Mode Key（初期値 M）を押すたびに切り替える。
+//   シングル：サーバーにつながない（つながっていれば切る）＝今までのオフラインのレース（1人でCPUと走る）。
+//   マルチ：今までどおり（自動でつなぎ、つながればオンライン）。
+//   選んだモードはゲームを閉じるまで残る（レースの後にEntryへ戻っても同じ）。起動したときのモードは、
+//   起動オプション -single → 設定ファイルの mode（single / multi）→ Start In Single Play の順で決める。
 public class NetworkConnector : MonoBehaviour
 {
     [Tooltip("OFFにすると何もしない（オフラインで試したいとき）")]
@@ -43,8 +49,18 @@ public class NetworkConnector : MonoBehaviour
     [Tooltip("最初のプレイヤーがゲームシーンに入ってから、相手を待つ秒数。来なければ来た人だけで始める（空いた枠はCPU）。ビルドでは設定ファイルの opponentWait があればそちらを使う")]
     [SerializeField] private float _opponentWaitSeconds = NetworkSession.DefaultOpponentWaitSeconds;
 
+    [Tooltip("CPUなし（プレイヤー2人だけの1v1）。2人そろうまでずっと待つ（Opponent Wait Seconds は使わない）。ビルドでは設定ファイルの cpu（on / off）・起動オプション -noCpu があればそちらを使う")]
+    [SerializeField] private bool _noCpu;
+
     [Tooltip("サーバーのフレームレートの上限")]
     [SerializeField] private int _serverFrameRate = 60;
+
+    [Header("シングル／マルチ")]
+    [Tooltip("起動したときにシングルプレイ（サーバーにつながない）にする。ビルドでは起動オプション -single・設定ファイルの mode（single / multi）があればそちらを使う")]
+    [SerializeField] private bool _startInSinglePlay;
+
+    [Tooltip("Entryの間にこのキーを押すたびに、シングルプレイとマルチプレイを切り替える。None なら切り替えない")]
+    [SerializeField] private Key _playModeKey = Key.M;
 
     [Header("表示")]
     [Tooltip("画面の左下に接続の状態を出す（仮）")]
@@ -67,6 +83,24 @@ public class NetworkConnector : MonoBehaviour
     private string _foundAddress;
     private ushort _foundPort;
     private NetworkDiscoveryFinder _finder;
+
+    // このシーンでシングル／マルチを切り替えられるか（プレイヤーのPCで、Connect On Start がON）。
+    private bool _canSwitchPlayMode;
+
+    // 今のモード（trueならシングルプレイ）。シーンをまたいで残り、ゲームを閉じるまで同じ。最初のStartで設定から決める。
+    private static bool _isSinglePlay;
+    private static bool _isPlayModeDecided;
+
+    // シングルプレイ（サーバーにつながない）か。
+    public static bool IsSinglePlay => _isSinglePlay;
+
+    // エディタで再生し直したとき（ドメインの再読み込みをしない設定でも）、起動したときのモードから決め直す。
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetPlayMode()
+    {
+        _isSinglePlay = false;
+        _isPlayModeDecided = false;
+    }
 
     private void Start()
     {
@@ -91,12 +125,24 @@ public class NetworkConnector : MonoBehaviour
             return;
         }
 
-        _isActive = true;
-        _nextAttemptTime = Time.unscaledTime;
+        if (!_isPlayModeDecided)
+        {
+            _isSinglePlay = NetworkLaunchSettings.GetSinglePlay(_startInSinglePlay);
+            _isPlayModeDecided = true;
+            Log(_isSinglePlay ? "シングルプレイで始めます（サーバーにつなぎません）" : "マルチプレイで始めます（サーバーにつなぎます）");
+        }
+
+        _canSwitchPlayMode = true;
+        if (!_isSinglePlay)
+        {
+            _isActive = true;
+            _nextAttemptTime = Time.unscaledTime;
+        }
     }
 
     private void Update()
     {
+        UpdatePlayModeKey();
         if (!_isActive)
         {
             return;
@@ -156,6 +202,47 @@ public class NetworkConnector : MonoBehaviour
             _nextAttemptTime = Time.unscaledTime + _retryInterval;
             _foundAddress = null;
         }
+    }
+
+    private void UpdatePlayModeKey()
+    {
+        if (!_canSwitchPlayMode || _playModeKey == Key.None)
+        {
+            return;
+        }
+
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard == null || !keyboard[_playModeKey].wasPressedThisFrame)
+        {
+            return;
+        }
+
+        SetSinglePlay(!_isSinglePlay);
+    }
+
+    // シングルにしたら、接続をやめる（参加していても切る）。マルチにしたら、接続を始める。
+    private void SetSinglePlay(bool isSinglePlay)
+    {
+        _isSinglePlay = isSinglePlay;
+        if (isSinglePlay)
+        {
+            _isActive = false;
+            StopFinder();
+            NetworkSession session = NetworkSession.Current;
+            if (session != null && session.Role == ENetworkRole.Client)
+            {
+                session.Shutdown();
+            }
+
+            Log("シングルプレイにしました（サーバーにつながず、1人でCPUと走ります）");
+            return;
+        }
+
+        _isActive = true;
+        _foundAddress = null;
+        _hasLoggedFirstAttempt = false;
+        _nextAttemptTime = Time.unscaledTime;
+        Log("マルチプレイにしました（サーバーにつなぎます）");
     }
 
     // サーバーを探す：Retry Intervalごとに問い合わせ、返事が届いたらすぐ接続する。
@@ -235,7 +322,7 @@ public class NetworkConnector : MonoBehaviour
 
     private void StartServer()
     {
-        NetworkServerLauncher.Launch(_port, _serverFrameRate, _serverSceneName, _serverGameSceneName, NetworkLaunchSettings.GetOpponentWait(_opponentWaitSeconds));
+        NetworkServerLauncher.Launch(_port, _serverFrameRate, _serverSceneName, _serverGameSceneName, NetworkLaunchSettings.GetOpponentWait(_opponentWaitSeconds), NetworkLaunchSettings.GetNoCpu(_noCpu));
     }
 
     private void OnGUI()
@@ -265,6 +352,12 @@ public class NetworkConnector : MonoBehaviour
             return $"オンライン：サーバー　{session.StatusText}";
         }
 
+        string keyHint = _canSwitchPlayMode && _playModeKey != Key.None ? $"　［{_playModeKey}：{(_isSinglePlay ? "マルチ" : "シングル")}にする］" : "";
+        if (_canSwitchPlayMode && _isSinglePlay)
+        {
+            return $"シングルプレイ（1人でCPUと走ります）{keyHint}";
+        }
+
         if (!_isActive)
         {
             return null;
@@ -274,16 +367,17 @@ public class NetworkConnector : MonoBehaviour
         {
             if (_isAutoAddress && _foundAddress == null)
             {
-                return "オンライン：サーバーを探しています…（見つからなければ1人で走ります）";
+                return $"マルチプレイ：サーバーを探しています…（見つからなければ1人で走ります）{keyHint}";
             }
 
             string address = _isAutoAddress ? $"{_foundAddress}:{_foundPort}" : $"{_address}:{_port}";
-            return $"オンライン：{address} へ接続中…（つながらなければ1人で走ります）";
+            return $"マルチプレイ：{address} へ接続中…（つながらなければ1人で走ります）{keyHint}";
         }
 
         int remoteSlot = session.LocalSlot == 0 ? 1 : 0;
         string remote = session.IsSlotConnected(remoteSlot) ? "相手も参加しています" : "相手の参加を待っています";
-        return $"オンライン：{NetworkSession.GetPlayerName(session.LocalSlot)} として参加（{remote}）";
+        string noCpu = session.IsNoCpu ? "、CPUなしの1v1" : "";
+        return $"マルチプレイ：{NetworkSession.GetPlayerName(session.LocalSlot)} として参加（{remote}{noCpu}）{keyHint}";
     }
 
     private void Log(string message)
