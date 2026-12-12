@@ -51,14 +51,18 @@ Prefabs/HudRings_Charge.prefab          BoostHUD・ShieldHUD 用の円の組（4
 - `HudRingLayer`（MaskableGraphic）：種類は「線」「点線・円弧」「目盛り」。形の値は頂点データ（TEXCOORD1・2）で渡すので、同じマテリアルの円はまとめて描ける。出力は乗算済みアルファ。四角形の短い辺に合わせた正方形に描き、半径は正方形の半分を1とした割合。
   - 円ごとに持つ動きは、軸まわりの回転（Z）・軸に沿った奥行き（z。プラスで奥、元の UI は 0 の面）・明滅（CanvasRenderer の alpha）だけ。傾きは持たない。メッシュは作り直さない。
 - `HudRingStack`（組の入れ物）：組全体の軸の向きを決める。
-  - LateUpdate で、軸（Z）を HUD 専用カメラの方へ向ける（`LookRotation(UI の位置 − カメラの位置)`。`Facing` で 0＝画面と平行～1＝まっすぐ向く）。そこから `Tilt Offset`（x 上下・y 左右、度）だけずらし、`Wobble`（8の字、ゆっくり）で揺らす。
+  - LateUpdate で、軸（Z）を**画面中央の奥の1点**へ向ける（2026-12-12 に変更。下の「中央を向く」を参照）。`Facing` で 0＝画面と平行～1＝まっすぐ向く。そこから `Tilt Offset`（x 上下・y 左右、度）だけずらし、`Wobble`（8の字、ゆっくり）で揺らす。
   - `Rotate Parent` が ON（初期値）なら、付けた先の UI（BoostHUD など）ごと向きを変える。→ `UI_ring`・ゲージ・アイコンが立体の一番手前の面になる。外したとき（OFF・削除）は元の向きに戻す。
   - HUD 専用カメラで描いていない（Overlay）ときは、画面と平行を基準にする。
   - 左右反転（自分の localScale.x がマイナス）のときは、左右の傾きも反転する。
   - 確認用の倍率：`Gyro Strength`（0 でカメラの方をまっすぐ向くだけ）、`Depth Scale`（0 で同じ面）、`Speed Scale`。
 - `HelmetHudRingMount`：Start で、指定した UI の一番最初の子に Prefab を付ける（その UI の Layer にそろえる。HelmetHudRig が OnEnable で Layer を変えた後に付けるため Start で行う）。`Mirror` で左右を反転する（ShieldHUD 用）。OFF で外す。BoostHUD・ShieldHUD の Prefab は変えていない。
 - 透視の強さの目安：HUD カメラの画角 30 度・1080px の高さだと、カメラから Canvas までは約 2015px。奥行き 180px で約 9% 小さく見える。もっと立体感がほしいときは、奥行きを増やすか、HelmetHudRig の画角を広げる。
-- `HudRings_Charge` の初期値（600px の正方形。`UI_ring` の見た目の半径は約 0.63、ゲージは約 0.48）。軸：Facing 1、Tilt Offset (-8, 14)、Wobble (3, 4) 0.06Hz。
+- **中央を向く（2026-12-12、ユーザーの希望）**：「自分の方向」はカメラ（目）ではなく**画面中央**のこと。フルフェイスマスクの内側に表示されていて、中の人が見やすいように全体が丸く中央を向くイメージ。
+  - 目の方を向くだけ（前の作り）だと、透視で見ると平らに見えて、中央を向いているように見えない。
+  - そこで、向く先を「画面中央の線上で、カメラから UI の面までの `Center Focus` の割合の点」にした（`focus = カメラ + 前 × (UI までの奥行き × Center Focus)`）。0 で前と同じ（目の方を向く）、大きいほど端の UI が中央へ回り込む。上下にある UI は上下にも中央を向く。
+  - 目安（画角 30 度・1080px、カメラから面まで約 2015px）：中央から 700px 横の UI は、Center Focus 0 で約 19 度、0.5 で約 35 度、0.7 で約 49 度 回る。
+- `HudRings_Charge` の初期値（600px の正方形。`UI_ring` の見た目の半径は約 0.63、ゲージは約 0.48）。軸：Facing 1、Center Focus 0.5、Tilt Offset (0, 0)、Wobble (3, 4) 0.06Hz。（2026-12-12 まではユーザーの調整で Facing 0.169・Tilt Offset (-8, 14)。中央を向く形にするため変えた）
 
 | 名前 | 種類 | 半径 | 太さ | その他 | 回転（度/秒） | 奥行き | 濃さ |
 |---|---|---|---|---|---|---|---|
@@ -98,6 +102,7 @@ REFS=(); for d in "$U"/Managed/UnityEngine/*.dll Library/ScriptAssemblies/UnityE
 - 2026-12-10：円の飾り（HudRingLayer・HudRingStack・HelmetHudRingMount・HudRings_Charge）を作成。
 - 2026-12-10：ユーザーの希望で「1本の軸を持つ立体が、こちらを向く」形に作り直した（円ごとの傾きを削除し、軸の向きを HudRingStack に移した）。C# のコンパイルは確認済み。Unity での確認はまだ。
 - 2026-12-10：ここでセッション終了。
+- 2026-12-12：ユーザーの確認で「いい感じ」。ただし「自分の方向」は画面中央のことなので、ブースト・シールドが画面中央の奥の点を向くように変えた（`Center Focus` を追加、Prefab の Facing 1・Tilt Offset 0 に）。C# のコンパイルは確認済み。Unity での確認はまだ。
 
 ### 引き継ぎ（2026-12-10 時点）
 - **できているもの（すべて未コミット。コミットはユーザーが行う）**

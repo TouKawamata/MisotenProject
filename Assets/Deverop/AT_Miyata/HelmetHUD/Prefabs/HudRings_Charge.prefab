@@ -287,8 +287,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HudRingStack
   _rotateParent: 1
-  _facing: 0.169
-  _tiltOffset: {x: -8, y: 14}
+  _facing: 1
+  _centerFocus: 0.5
+  _tiltOffset: {x: 0, y: 0}
   _wobbleAmplitude: {x: 3, y: 4}
   _wobbleSpeed: 0.06
   _gyroStrength: 1

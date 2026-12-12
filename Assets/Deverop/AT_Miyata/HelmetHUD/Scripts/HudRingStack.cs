@@ -3,7 +3,8 @@ using UnityEngine;
 /// <summary>
 /// 円の飾り（HudRingLayer）を重ねた組。組全体を「1本の見えない軸を持つ立体」として扱う。
 /// 子の円は傾かず、この軸に沿って奥へ並び、軸まわりに回るだけ。
-/// 軸は見ている人（HUD 専用カメラ）の方を向き、そこから少しだけ傾けてゆっくり揺らす（ジャイロ）。
+/// 軸は画面中央の奥にある1点（見ている人と画面のあいだ）の方を向く。フルフェイスのマスクの内側のように、
+/// 画面の端にある UI ほど中央へ向かって大きく回り込む。そこから少しだけ傾けてゆっくり揺らす（ジャイロ）。
 /// Rotate Parent が ON なら、付けた先の UI（BoostHUD など）ごと向きを変えるので、UI_ring・ゲージ・アイコンが立体の一番手前の面になる。
 /// 左右反転（localScale.x がマイナス）のときは、左右の傾きも反転して左右対称にする。
 /// </summary>
@@ -14,11 +15,14 @@ public class HudRingStack : MonoBehaviour
     [Tooltip("ONなら、付けた先の UI（親）ごと向きを変える。OFFならこの組だけ向きを変える")]
     [SerializeField] private bool _rotateParent = true;
 
-    [Tooltip("見ている人の方を向く強さ（1でカメラの方をまっすぐ向く、0で画面と平行）。HUD 専用カメラで描いていないときは画面と平行")]
+    [Tooltip("中央を向く強さ（1で下の Center Focus の点をまっすぐ向く、0で画面と平行）。HUD 専用カメラで描いていないときは画面と平行")]
     [SerializeField, Range(0f, 1f)] private float _facing = 1f;
 
+    [Tooltip("向く先の点の奥行き。画面中央の線上で、カメラ（0）から UI の面（1）までの割合。\n0：カメラ（目）の方を向く（見た目はほぼ平ら）。大きいほど中央へ回り込む（マスクの内側に貼ったように丸く見える）")]
+    [SerializeField, Range(0f, 0.9f)] private float _centerFocus = 0.5f;
+
     [Tooltip("カメラの方向から、軸をずらす角度（度）。x：上下に倒す、y：左右に倒す。0でまっすぐこちらを向く")]
-    [SerializeField] private Vector2 _tiltOffset = new Vector2(-8f, 14f);
+    [SerializeField] private Vector2 _tiltOffset = Vector2.zero;
 
     [Tooltip("軸の揺れ幅（度）。x・y を少しずれた周期で揺らす")]
     [SerializeField] private Vector2 _wobbleAmplitude = new Vector2(3f, 4f);
@@ -100,12 +104,15 @@ public class HudRingStack : MonoBehaviour
         Quaternion flat = reference != null ? reference.rotation : Quaternion.identity;
         Vector3 up = reference != null ? reference.up : Vector3.up;
 
-        // カメラの方を向く向き（UI の正面は -Z 側なので、Z をカメラから遠ざかる向きにそろえる）
+        // 画面中央の奥の点の方を向く向き（UI の正面は -Z 側なので、Z をその点から遠ざかる向きにそろえる）
         Quaternion facing = flat;
         Camera viewer = FindViewerCamera();
         if (viewer != null)
         {
-            Vector3 away = target.position - viewer.transform.position;
+            Transform eye = viewer.transform;
+            float depth = Vector3.Dot(target.position - eye.position, eye.forward);
+            Vector3 focus = eye.position + eye.forward * (depth * _centerFocus);
+            Vector3 away = target.position - focus;
             if (away.sqrMagnitude > 1e-8f)
             {
                 facing = Quaternion.Slerp(flat, Quaternion.LookRotation(away.normalized, up), _facing);
