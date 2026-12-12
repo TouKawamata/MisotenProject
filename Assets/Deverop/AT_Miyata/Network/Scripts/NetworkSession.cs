@@ -106,6 +106,10 @@ public class NetworkSession : MonoBehaviour
     // サーバー側：相手を待つ秒数。最初の準備完了からこの秒数たってもそろわなければ、準備ができた人だけで始める（空いた枠はCPU）。
     private float _opponentWaitSeconds = DefaultOpponentWaitSeconds;
 
+    // 両方：CPUなし（プレイヤー2人だけの1v1）。サーバーの設定で決まり、ClientにはMR.Slotと一緒に届く。
+    // このときは相手が来るまでずっと待つ（Opponent Wait を使わない。空いた枠を走らせるCPUがいないため）。
+    private bool _isNoCpu;
+
     // サーバー側：最初の準備完了の時刻（Time.unscaledTime）。まだなら負。
     private float _firstReadyRealtime = -1f;
 
@@ -183,6 +187,9 @@ public class NetworkSession : MonoBehaviour
         return slot >= 0 && slot < MaxPlayers && (mask & (1 << slot)) != 0;
     }
 
+    // CPUなし（プレイヤー2人だけの1v1）か。Clientでは、MR.Slotが届いてから正しい値になる（参加した後に読む）。
+    public bool IsNoCpu => _isNoCpu;
+
     public int ConnectedPlayerCount => Role == ENetworkRole.Server ? _slotByClientId.Count : CountConnectedSlots();
 
     // ゴールの記録が変わったとき。
@@ -209,8 +216,8 @@ public class NetworkSession : MonoBehaviour
 
     // サーバーとして起動する。サーバーは描画しないので、垂直同期に頼らずフレームレートの上限（frameRate）を決める
     // （決めないと全速で回ってCPUを使い切る）。gameSceneNameは、CPUを動かすゲームシーン（1人目が参加したら読み込む）。
-    // opponentWaitSecondsは、最初の準備完了から相手を待つ秒数。
-    public static NetworkSession StartServer(ushort port, int frameRate, string gameSceneName, float opponentWaitSeconds)
+    // opponentWaitSecondsは、最初の準備完了から相手を待つ秒数。noCpuなら、CPUなし（プレイヤー2人だけの1v1）で、相手が来るまでずっと待つ。
+    public static NetworkSession StartServer(ushort port, int frameRate, string gameSceneName, float opponentWaitSeconds, bool noCpu)
     {
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = frameRate;
@@ -219,6 +226,7 @@ public class NetworkSession : MonoBehaviour
         session.Role = ENetworkRole.Server;
         session._serverGameSceneName = gameSceneName;
         session._opponentWaitSeconds = Mathf.Max(0f, opponentWaitSeconds);
+        session._isNoCpu = noCpu;
         session._transport.SetConnectionData("0.0.0.0", port);
         session._networkManager.ConnectionApprovalCallback = session.ApproveConnection;
         session._networkManager.OnClientConnectedCallback += session.OnServerClientConnected;
@@ -232,7 +240,7 @@ public class NetworkSession : MonoBehaviour
 
         session.RegisterServerHandlers();
         session._discoveryResponder = NetworkDiscoveryResponder.Start(NetworkLaunchSettings.GetDiscoveryPort(), port);
-        session.StatusText = $"サーバー起動中（ポート {port}）。プレイヤーを待っています 0/{MaxPlayers}";
+        session.StatusText = $"サーバー起動中（ポート {port}{(noCpu ? "、CPUなしの1v1" : "")}）。プレイヤーを待っています 0/{MaxPlayers}";
         session.Log(session.StatusText);
         return session;
     }
@@ -652,7 +660,12 @@ public class NetworkSession : MonoBehaviour
 
         _slotByClientId[clientId] = slot;
         _isSlotReady[slot] = false;
-        SendToClient(clientId, SlotMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) => writer.WriteValueSafe(slot));
+        bool isNoCpu = _isNoCpu;
+        SendToClient(clientId, SlotMessage, NetworkDelivery.ReliableSequenced, (ref FastBufferWriter writer) =>
+        {
+            writer.WriteValueSafe(slot);
+            writer.WriteValueSafe(isNoCpu);
+        });
         BroadcastPlayers();
         UpdateLobbyStatus();
         Log($"{GetPlayerName(slot)} が参加（Client {clientId}）。{StatusText}");
@@ -755,7 +768,8 @@ public class NetworkSession : MonoBehaviour
     {
         if (_participantMask == 0)
         {
-            EnsureServerGameScene(GetConnectedMask());
+            // CPUなしでは必ず2人そろってから始めるので、はじめから2人の形で読み込む（そろったときに読み込み直さないように）。
+            EnsureServerGameScene(_isNoCpu ? AllPlayersMask : GetConnectedMask());
         }
     }
 
@@ -888,9 +902,10 @@ public class NetworkSession : MonoBehaviour
     }
 
     // 相手を待つ秒数がたったら、準備ができた人だけで始める。
+    // CPUなしでは待ち続ける（2人そろったらTryStartRaceで始まる）。
     private void UpdateOpponentWait()
     {
-        if (_serverPhase != EServerPhase.Lobby || _participantMask != 0 || _firstReadyRealtime < 0f)
+        if (_isNoCpu || _serverPhase != EServerPhase.Lobby || _participantMask != 0 || _firstReadyRealtime < 0f)
         {
             return;
         }
@@ -999,7 +1014,7 @@ public class NetworkSession : MonoBehaviour
             }
         }
 
-        string wait = _firstReadyRealtime >= 0f && _participantMask == 0 ? $"（あと {Mathf.Max(0f, _opponentWaitSeconds - (Time.unscaledTime - _firstReadyRealtime)):F0}秒で始めます）" : "";
+        string wait = !_isNoCpu && _firstReadyRealtime >= 0f && _participantMask == 0 ? $"（あと {Mathf.Max(0f, _opponentWaitSeconds - (Time.unscaledTime - _firstReadyRealtime)):F0}秒で始めます）" : "";
         StatusText = $"プレイヤーを待っています：参加 {_slotByClientId.Count}/{MaxPlayers}、ゲームシーンで準備完了 {readyCount}/{MaxPlayers}{wait}";
     }
 
@@ -1302,9 +1317,11 @@ public class NetworkSession : MonoBehaviour
     private void OnClientSlot(ulong senderClientId, FastBufferReader reader)
     {
         reader.ReadValueSafe(out int slot);
+        reader.ReadValueSafe(out bool isNoCpu);
         LocalSlot = slot;
+        _isNoCpu = isNoCpu;
         _isSlotConnected[slot] = true;
-        StatusText = $"{GetPlayerName(slot)} として参加しました";
+        StatusText = $"{GetPlayerName(slot)} として参加しました{(isNoCpu ? "（CPUなしの1v1）" : "")}";
         Log(StatusText);
     }
 

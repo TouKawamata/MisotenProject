@@ -5,6 +5,9 @@ using System;
 //   -connect <IP>      そのサーバーへ参加する
 //   -port <番号>       ポート番号
 //   -discoveryPort <番号>  サーバーを自動で探すときのポート（初期値7778）
+//   -opponentWait <秒>     サーバー：相手を待つ秒数
+//   -noCpu             サーバー：CPUなし（プレイヤー2人だけの1v1）
+//   -single            プレイヤーのPC：シングルプレイ（サーバーにつながない）で起動する
 // 設定ファイル（network.txt）と合わせた値は NetworkLaunchSettings で読む（こちらが優先）。
 public static class NetworkCommandLine
 {
