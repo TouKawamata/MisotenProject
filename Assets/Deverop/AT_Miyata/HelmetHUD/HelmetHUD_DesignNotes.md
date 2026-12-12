@@ -23,20 +23,45 @@
 
 ## 構成（`AT_Miyata/HelmetHUD/`）
 ```
-Scripts/HelmetHudRig.cs                 土台。シーンに1つ
+Prefabs/HelmetHUD.prefab                シーンに置くもの（Rig・HUD カメラ・重ねる Canvas・RaceHUD・円の組）。下のメニューで作る
+Scripts/HelmetHudRig.cs                 土台。HelmetHUD.prefab の一番上
+Scripts/HelmetHudSaveGuard.cs           編集中に変えた状態を保存しないための仕組み（保存の前に戻し、後でつなぎ直す）
+Editor/HelmetHudPrefabBuilder.cs        メニュー Tools/HelmetHUD/（Prefab を作る・シーンの RaceHUD を置き換える）
+Reference/                              参考画像（アイアンマンのゲーム・映画の HUD。ユーザーが置いた）
 Shaders/HelmetHudComposite.shader       RT を画面に重ねる（HelmetHud/Composite）。HUD 全体の加工はここに足す
 Rendering/HelmetHud_Renderer.asset      HUD カメラ用の Renderer（Feature なし、Forward）
-Scenes/HelmetHUD_Test.unity             確認用。MainScenes/GameScene のコピー（2026-12-10）に HelmetHudRig・HelmetHudRingMount を置いたもの
+Scenes/HelmetHUD_Test.unity             確認用。MainScenes/GameScene のコピー（2026-12-10）。RaceHUD を HelmetHUD.prefab に置き換えたもの
 Scripts/HudRingLayer.cs                 円の飾り1枚（uGUI の Graphic）
 Scripts/HudRingStack.cs                 円の組の入れ物。全体の傾き・奥行き・速さの倍率
-Scripts/HelmetHudRingMount.cs           円の組を、再生中だけ UI の子に付ける
 Shaders/HudRingLayer.shader             円を描く（HelmetHud/RingLayer）
 Materials/HudRingLayer.mat              上のシェーダーのマテリアル（HudRingLayer の Material 欄に入れる）
 Prefabs/HudRings_Charge.prefab          BoostHUD・ShieldHUD 用の円の組（4枚）
 ```
 
+## HelmetHUD.prefab（2026-12-12）
+- ユーザーの希望：中央を向く姿を**再生しなくても**見たい。別のシーンに置くとき、参照を入れ直したくない。→ 再生中に作る・付けるのをやめ、すべて Prefab の中に置いた形にした（RaceHUD.prefab に直接入れる案と比べ、ほかのシーンに影響しないこちらに決めた）。
+```
+HelmetHUD（HelmetHudRig）
+├ HelmetHud_Camera       HUD 専用カメラ（保存は OFF）
+├ HelmetHud_Composite    重ねる Overlay の Canvas（保存は OFF）＞ HelmetHud_Image（RawImage）
+└ RaceHUD（AT_Miyata/UI/Prefabs/RaceHUD.prefab をそのまま入れたもの）
+    ├ BoostHUD  ＞ 一番最初の子に HudRings_Charge
+    └ ShieldHUD ＞ 一番最初の子に HudRings_Charge（localScale.x = -1 で左右反転）
+```
+- RaceHUD・BoostHUD・ShieldHUD の Prefab は変えていない。参照はすべて Prefab の中で完結する。RaceHUD がシーンのもの（`_raceManager`・`_boost` など）を指す参照は、今までどおりシーンごとに入れる。
+- **組み立て方**：Prefab は手で YAML を書かず、メニューで作る。
+  - `Tools/HelmetHUD/HelmetHUD の Prefab を作る`：上の形の Prefab を `HudRings_Charge` と同じフォルダに作る（あれば作り直す。Prefab の中で変えた値は消える）。
+  - `Tools/HelmetHUD/開いているシーンの RaceHUD を HelmetHUD に置き換える`：シーンの RaceHUD を HelmetHUD に置き換える。シーンで変えていた値（位置・大きさ・`_raceManager` などの参照）と、シーンのほかのものから RaceHUD の中への参照を引き継ぐ。前の作り（シーンに直接置いた HelmetHudRig・HelmetHudRingMount）も消す。Undo で戻せる。シーンで足した・消したオブジェクトは引き継がない（警告を出す）。
+- **編集中も動く**（HelmetHudRig・HudRingStack は `[ExecuteAlways]`）。Game ビューで HUD カメラ越しの姿が見える。編集中は円の回転・明滅・軸の揺れはなし（再生中だけ）。
+- **編集中に変えたものは保存しない**：
+  - HelmetHudRig がつないだ状態（Canvas の Render Mode・Layer・カメラ／重ねる Canvas の ON・RT・マテリアル）は、保存の直前に外して、保存の後につなぎ直す（`HelmetHudSaveGuard`。シーンの保存・Prefab モードの保存の両方）。RT・マテリアルは HideAndDontSave。
+  - HudRingStack が変える UI の向きは `DrivenRectTransformTracker`（Rotation）で「動かしている値」にする（Inspector で灰色、Prefab の変更にならない）。保存の直前にも元に戻す。
+  - 保存されている状態は「HUD カメラ・重ねる Canvas が OFF、RaceHUD は Overlay」。HelmetHudRig を OFF にしても、今までの表示になる。
+- 再生の開始・終了をまたいで「つないだまま」の状態が残っていたときは、元を Overlay・UI の Layer とみなして戻す。
+
 ## HelmetHudRig の仕組み
-- OnEnable で、子に `HelmetHud_Camera`（HUD 専用カメラ）、`HelmetHud_Composite`（Overlay の Canvas ＋ RawImage）、RT（画面と同じ大きさ）を作る。OnDisable ですべて消し、Canvas の設定と Layer を元に戻す。**コンポーネントの ON/OFF で、今までの表示と見比べられる。**
+- OnEnable で、Prefab の中の `HelmetHud_Camera`（HUD 専用カメラ）と `HelmetHud_Composite`（Overlay の Canvas ＋ RawImage）を ON にし、RT（画面と同じ大きさ。編集中は Game ビューの大きさ）を作ってつなぐ。OnDisable ですべて外し、Canvas の設定と Layer を元に戻す。**コンポーネントの ON/OFF で、今までの表示と見比べられる。**
+- 必要なもの（Layer・シェーダー・カメラ・重ねる Canvas）がないときは、警告を出して何もしない（前のように自分を OFF にはしない。編集中に OFF が保存されるのを避けるため）。
 - `Targets` の Canvas（一番上の Canvas だけ）を Screen Space - Camera にして、HUD カメラにつなぐ。子も含めて Layer を `HelmetHUD`（31）にする。HUD カメラはこの Layer だけを映す。
 - HUD カメラ：透視投影（画角 30 度）、コースから離れた (0, -10000, 0) に置く、透明で消す、Post Processing・影・アンチエイリアス・HDR・MSAA は OFF。Canvas はカメラから 10 の距離に、画面いっぱいに描かれるので、傾けなければ見た目は今と同じ。
 - Renderer は PC_RPAsset の Renderer List から**名前で**探す（`HelmetHud_Renderer`）。見つからなければ警告を出して既定の Renderer で描く（その場合、PC_Renderer の Full Screen Pass（集中線・ノイズ・トライトーンなど）が HUD にもかかる）。
@@ -56,7 +81,7 @@ Prefabs/HudRings_Charge.prefab          BoostHUD・ShieldHUD 用の円の組（4
   - HUD 専用カメラで描いていない（Overlay）ときは、画面と平行を基準にする。
   - 左右反転（自分の localScale.x がマイナス）のときは、左右の傾きも反転する。
   - 確認用の倍率：`Gyro Strength`（0 でカメラの方をまっすぐ向くだけ）、`Depth Scale`（0 で同じ面）、`Speed Scale`。
-- `HelmetHudRingMount`：Start で、指定した UI の一番最初の子に Prefab を付ける（その UI の Layer にそろえる。HelmetHudRig が OnEnable で Layer を変えた後に付けるため Start で行う）。`Mirror` で左右を反転する（ShieldHUD 用）。OFF で外す。BoostHUD・ShieldHUD の Prefab は変えていない。
+- 円の組は HelmetHUD.prefab の中で BoostHUD・ShieldHUD の一番最初の子に入れてある（上の「HelmetHUD.prefab」）。前は `HelmetHudRingMount` が再生中に付けていたが、2026-12-12 に削除した。
 - 透視の強さの目安：HUD カメラの画角 30 度・1080px の高さだと、カメラから Canvas までは約 2015px。奥行き 180px で約 9% 小さく見える。もっと立体感がほしいときは、奥行きを増やすか、HelmetHudRig の画角を広げる。
 - **中央を向く（2026-12-12、ユーザーの希望）**：「自分の方向」はカメラ（目）ではなく**画面中央**のこと。フルフェイスマスクの内側に表示されていて、中の人が見やすいように全体が丸く中央を向くイメージ。
   - 目の方を向くだけ（前の作り）だと、透視で見ると平らに見えて、中央を向いているように見えない。
@@ -73,12 +98,56 @@ Prefabs/HudRings_Charge.prefab          BoostHUD・ShieldHUD 用の円の組（4
 
 - 色はすべて水色 (0.55, 0.92, 1)。調整は `HudRings_Charge` の Prefab を開いて行う（再生中に変えた値は止めると消える）。軸の向き（カメラの方を向く・揺れ）は再生中だけ動く。
 
+## ブースト・シールドの見た目（2026-12-12）
+BoostHUD・ShieldHUD の Prefab（`AT_Miyata/UI/Prefabs/`）に直接入れた（ユーザーが選んだ。RaceHUD を使うすべてのシーンが新しい見た目になる）。
+- **ブースト**：
+  - ゲージを、下 1/4 が欠けた 270 度の弧にした（`RingGaugeGraphic`：Start Angle 45・Arc Angle 270・Clockwise ON。左下から上を通って右下へたまる）。
+  - **使えるところの線**：`RingGaugeGraphic` に目印の線（Marker：位置・太さ px・リングからのはみ出し・色）を足した。位置は `ChargeGaugeView` が `BoostController.MinGaugeToActivateNormalized` に合わせる（`Sync Marker`）。今は 10%。
+    - `BoostController`（川俣さんのファイル）に、読むだけのプロパティ `MinGaugeToActivateNormalized` を1つ足した（ユーザーの承認済み。川俣さんへの連絡はユーザーが行う）。
+  - **色**（ユーザーの希望で、量ではなく状態で分ける）：ブースト中＝黄、発動できる（`CanActivate`）＝緑、それ以外（足りない・オーバーヒート・再発動できない時間）＝赤。0.15 秒でなめらかに切り替える。色は `ChargeGaugeView` の Boost の色の欄。
+- **シールド**：
+  - ゲージ（Gauge）は OFF にした（Prefab に残してある）。
+  - 壊れているあいだ、真ん中のアイコンを薄く（`Broken Icon Alpha` 0.3）し、上にひび割れ（`Crack`、ShieldHUD の最後の子）を出す。壊れた瞬間は 1.2 倍から縮めて出す。直ったら消す。0.12 秒で切り替える。
+  - `Crack` は Prefab では OFF（編集中に普段の見た目が見えるように）。再生すると `ChargeGaugeView` が ON にして、透明から出す。見た目を確かめるときは Crack を ON にする。
+  - ひび割れの画像 `UI/Textures/UI_shield_crack.png` は**仮のもの**（スクリプトで作った白い線＋暗い縁、512px）。デザイナーさんの画像ができたら、Crack の Image の Sprite を差し替えるだけでよい。
+- **光（2026-12-12、ユーザーの希望：ほかの UI に合わせて光らせる・にじませる）**：HUD 専用カメラは HDR・Bloom を使わない（RT も 8bit）ので、`UIRingGauge.shader` の中で描く。
+  - にじみ（`Glow Strength`・`Glow Width`）：色が付いた部分（弧）からの距離で、ゲージの色の光を広げる（exp で弱まる）。リングの下に敷く。
+  - 芯（`Core Brightness`）：色が付いた部分の、太さの真ん中ほど白に近づける。
+  - 頂点データに空きがないので、値はマテリアルで渡す。`RingGaugeGraphic.GetModifiedMaterial` がゲージごとにマテリアルを複製して値を入れる（HideAndDontSave。共有の `UIRingGauge.mat` は変えない）。両方 0 なら複製しない。
+  - BoostHUD の初期値：Glow Strength 0.8・Glow Width 0.05・Core Brightness 0.35。目印の線は光らせていない。
+- **シェーダーのデータの詰め方**（`UIRingGauge.shader`）：目印の位置・太さは TEXCOORD0.zw、はみ出しは TEXCOORD1.w、色は TEXCOORD2.w（RGB を 8bit ずつ1つの数に詰める）。
+  - **法線（normal）・接線（tangent）は、UI を回すと Canvas が一緒に回してしまう**ので、色などを入れるのには向かない。今、色が付く前の部分の色（Empty Color）を TANGENT で渡しているので、HUD を中央に向けて回すと、その色が少しずれているかもしれない（未確認。ずれていたら UV に移す）。
+
+## 慣性のずれ（2026-12-12）
+- **ユーザーの希望**：一番奥の円はその場に固定し、手前の円ほど順に大きくずれる。一番手前のリングが一番大きくずれる。左右の動きに対して少し遅れてずれる。画面の揺れでも同じように動く。
+- **決めたこと（ユーザーに確認済み）**：
+  - 一番手前の面＝ UI_ring・ゲージ・アイコン（付けた先の UI のほかの子すべて）をまとめて、一番大きくずらす。
+  - 向き：動きと逆へ置いていかれる（慣性）。止まると、ばねで少し行き過ぎてから戻る。
+  - 上下にも反応させる（`Vertical Scale` で弱められる）。
+- **作り**（`HudRingStack` の「慣性のずれ」。再生中だけ。編集中は止まった姿）：
+  - 入力は**メインカメラ自体の動き**（1フレームの位置の変化をカメラから見た横・縦の速さ m/秒にしたもの＋向きの変わる速さ 度/秒）。移動も画面の揺れ（CameraShakeEffect → CameraController がカメラを動かす）もこれで拾える。川俣さんのファイルは触らない。1フレームで 30m 以上動いたら、ワープとみなして無視。
+  - 目標のずれ ＝ −（横の速さ × `Move Gain` ＋ 向きの速さ × `Turn Gain`）。縦は × `Vertical Scale`。`Max Offset`（px）に近づくほど伸びにくくする（tanh）。
+  - ばねで目標を追う（`Spring Frequency` 往復/秒、`Spring Damping` 1で行き過ぎない）。これが「少し遅れる」になる。
+  - 割合：円は 1 −（奥行き ÷ 一番奥の奥行き）を `Depth Curve` 乗（Arc_Outer 0・Dash_Mid 0.33・Line_Thin 0.61・Ticks_Inner 0.83）、手前の面は 1。
+  - ずれは画面上の向き（Canvas の x・y）で決めてから、それぞれの親の向き・左右反転を打ち消して面に沿った位置にする（ShieldHUD も同じ向きにずれる）。位置の x・y だけを変える（z は HudRingLayer の奥行き）。OFF・保存の前に元に戻す。
+  - 初期値：Move Gain 0.8・Turn Gain 0.15・Vertical Scale 0.6・Max Offset 30・Spring Frequency 2.5・Spring Damping 0.45・Depth Curve 1。
+
+## シールド発動の表示（2026-12-12）
+- **ユーザーの希望**：シールドを発動していることを分かりやすくする。ユーザーが RaceHUD の直下に `SieldTex`（画像 `UI/Textures/SieldTex.png`、1920×1080）を置いた（今は `HelmetHUD_Test` のシーンで足したオブジェクト。HelmetHUD.prefab には入っていない）。通常時は z = -600、発動したら z = 0 へ 0.05 秒で動かす。
+- `Scripts/HudShieldActiveDepth.cs`：付けた UI の z を、シールド発動中（`ShieldController.IsActive`）は `Active Z`、それ以外は `Hidden Z` へ動かす（入り `Enter Duration`・戻り `Exit Duration`、どちらも 0.05 秒。ease-out）。シールドは空ならプレイヤーのものを探す。再生中だけ。
+- 見え方：HUD 専用カメラの透視で、z = -600 は約 1.4 倍に大きく見え、縁が画面の外に出る。z = 0 で画面にぴったり収まる。
+- 置き場所は相談中：HelmetHUD.prefab の RaceHUD の下に入れれば、ほかのシーンでも使える（シーンの SieldTex を Prefab に Apply する）。
+
+## ヘルメットの縁（保留。2026-12-12 に作って外した）
+- **参考画像（`Reference/`）から拾ったもの**：左右の大きな C の字の弧（半分は画面の外。バイザーの丸みに沿う）、隅から中央へ向かう細い斜めの線、端ほど青っぽく少し暗い色づき（真っ黒ではない）、端の角ばった半透明パネル、上の方位の目盛り・端の小さな文字。
+- 一度「色づき（少し暗く＋青い光）」と「左右の大きな弧・隅の斜めの線」を作ったが、ユーザーの希望ですべて外した。理由は聞いていない。再開するときは、方向をユーザーと相談し直す。
+
 ## 共有ファイルの変更（2026-12-10、ユーザーの承認済み）
 - `ProjectSettings/TagManager.asset`：Layer 31 に `HelmetHUD` を追加。
 - `Assets/Settings/PC_RPAsset.asset`：Renderer List の Index 1 に `HelmetHud_Renderer` を追加（既定は Index 0 の PC_Renderer のまま）。Mobile_RPAsset には足していない（今は PC の品質だけ使っている）。
 
 ## 確認用シーンについて
-- `HelmetHUD_Test.unity` は GameScene のコピー。シーン末尾に `HelmetHudRig`（Targets に RaceHUD の Canvas）を足しただけ。GameScene が更新されたら、必要に応じてコピーし直す。
+- `HelmetHUD_Test.unity` は GameScene のコピー。RaceHUD を HelmetHUD.prefab に置き換える（上のメニュー）。GameScene が更新されたら、コピーし直してメニューで置き換える。
 - 今の対象は RaceHUD（BoostHUD・ShieldHUD・RankImageUI・UnderlineUI）だけ。ほかの UI（ミニマップ・ポーズのホログラム（村山さん）、Countdown／RearRadar の Canvas）は、配置の相談のときに決める。村山さんの UI は実行時に自分で Canvas を作る。
 
 ## コンパイル確認（Unity を使わない）
@@ -102,7 +171,26 @@ REFS=(); for d in "$U"/Managed/UnityEngine/*.dll Library/ScriptAssemblies/UnityE
 - 2026-12-10：円の飾り（HudRingLayer・HudRingStack・HelmetHudRingMount・HudRings_Charge）を作成。
 - 2026-12-10：ユーザーの希望で「1本の軸を持つ立体が、こちらを向く」形に作り直した（円ごとの傾きを削除し、軸の向きを HudRingStack に移した）。C# のコンパイルは確認済み。Unity での確認はまだ。
 - 2026-12-10：ここでセッション終了。
-- 2026-12-12：ユーザーの確認で「いい感じ」。ただし「自分の方向」は画面中央のことなので、ブースト・シールドが画面中央の奥の点を向くように変えた（`Center Focus` を追加、Prefab の Facing 1・Tilt Offset 0 に）。C# のコンパイルは確認済み。Unity での確認はまだ。
+- 2026-12-12：ユーザーの確認で「いい感じ」。ただし「自分の方向」は画面中央のことなので、ブースト・シールドが画面中央の奥の点を向くように変えた（`Center Focus` を追加、Prefab の Facing 1・Tilt Offset 0 に）。C# のコンパイルは確認済み。ユーザーが Unity で確認し「問題なし」。
+- 2026-12-12：ユーザーの希望で、編集中も中央を向く姿が見えるように、すべてを HelmetHUD.prefab に入れる形に作り直した（HelmetHudRig・HudRingStack を `[ExecuteAlways]` に、HelmetHudSaveGuard・HelmetHudPrefabBuilder を追加、HelmetHudRingMount を削除）。C# のコンパイル（実行時・エディタ）は確認済み。ユーザーが Unity で確認し「エディタ上でしっかり見えた」。
+
+- 2026-12-12：ブースト（270 度のゲージ・使えるところの線・緑／黄／赤）とシールド（壊れたらアイコンを薄くしてひび割れ）を作った（上の「ブースト・シールドの見た目」）。C# のコンパイルは確認済み。シェーダー・Prefab は Unity での確認はまだ。
+
+- 2026-12-12：ユーザーが光を自分で調整して「これで大丈夫」。慣性のずれ（上の「慣性のずれ」）を作った。C# のコンパイルは確認済み。Unity での確認はまだ。
+
+- 2026-12-12：ユーザーが慣性のずれを確認し「いい感じ」。シールド発動の表示（HudShieldActiveDepth）を作った。C# のコンパイルは確認済み。ユーザーが Unity で確認し「これで大丈夫」。
+
+- 2026-12-12：ヘルメットの縁（段階1：縁の色づき〈ビネット＋青い光、合成シェーダー〉、段階2：バイザーの縁の線〈専用 Canvas に画面より大きな円を5枚＋隅の斜めの線〉）を作ったが、ユーザーの希望で**すべて外した**（コード・HelmetHUD.prefab の HelmetHud_Visor とも）。参考画像から拾った要素は「ヘルメットの縁（保留）」に残した。
+
+### 引き継ぎ（2026-12-12 時点）
+- **Unity でやること（次にユーザーに確認してもらう）**
+  1. `Tools/HelmetHUD/HelmetHUD の Prefab を作る` → `Prefabs/HelmetHUD.prefab` ができる。
+  2. `HelmetHUD_Test.unity` を開いて `Tools/HelmetHUD/開いているシーンの RaceHUD を HelmetHUD に置き換える` → シーンを保存。
+  3. 再生せずに Game ビューで、ブースト・シールドと円が中央を向いているか。`HudRingStack` の Center Focus などを変えるとすぐ反映されるか。
+  4. シーンを保存しても、HelmetHUD のインスタンスに変更（青い線・太字）が付かないか。RaceHUD の Canvas が Overlay のまま保存されるか。
+  5. 再生して、前と同じ見た目・動き（回転・揺れ・ブーストの集中線が HUD にかからない）か。止めた後も崩れないか。
+  6. HelmetHudRig を OFF にすると今までの表示になるか。
+- **心配な点**：再生の開始・終了をまたいだときの状態（「つないだまま」を元とみなす処理を入れた）。Prefab モードで HelmetHUD.prefab を開いたときの見え方。
 
 ### 引き継ぎ（2026-12-10 時点）
 - **できているもの（すべて未コミット。コミットはユーザーが行う）**

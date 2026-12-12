@@ -63,6 +63,9 @@ public class HudRingLayer : MaskableGraphic
     [Tooltip("軸に沿って奥へずらす量（Canvas のピクセル単位）。プラスで奥（UI_ring など元の UI は 0 の面）。HUD カメラの透視投影で、奥ほど小さく見える")]
     [SerializeField] private float _depth = 0f;
 
+    /// <summary>軸に沿った奥行き（倍率を掛ける前）。プラスで奥</summary>
+    public float Depth => _depth;
+
     [Header("明滅")]
     [Tooltip("明滅の強さ（0で明滅しない）")]
     [SerializeField, Range(0f, 1f)] private float _pulseAmount = 0f;
