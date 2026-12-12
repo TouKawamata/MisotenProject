@@ -315,8 +315,16 @@ MonoBehaviour:
   _progress: 0.6
   _outerRadius: 0.68
   _thickness: 0.08
-  _startAngle: 0
-  _arcAngle: 180
-  _clockwise: 0
-  _fillColor: {r: 0.2, g: 0.85, b: 1, a: 1}
+  _startAngle: 45
+  _arcAngle: 270
+  _clockwise: 1
+  _fillColor: {r: 0.3, g: 1, b: 0.45, a: 1}
   _emptyColor: {r: 0.5, g: 0.5, b: 0.5, a: 0.4}
+  _markerEnabled: 1
+  _markerPosition: 0.1
+  _markerWidth: 4
+  _markerOverhang: 0.04
+  _markerColor: {r: 1, g: 1, b: 1, a: 1}
+  _glowStrength: 0.8
+  _glowWidth: 0.05
+  _coreBrightness: 0.35
