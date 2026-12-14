@@ -459,7 +459,10 @@ namespace AT_Murayama.PlayerAnimation.Editor
             if (info.IsName(RacerAnimationProfile.StateStun)) return RacerAnimationProfile.StateStun;
             if (info.IsName(RacerAnimationProfile.StateFire)) return RacerAnimationProfile.StateFire;
             if (info.IsName(RacerAnimationProfile.StateBoost)) return RacerAnimationProfile.StateBoost;
+            if (info.IsName(RacerAnimationProfile.StateBoostHold)) return RacerAnimationProfile.StateBoostHold;
             if (info.IsName(RacerAnimationProfile.StateShield)) return RacerAnimationProfile.StateShield;
+            if (info.IsName(RacerAnimationProfile.StateShieldStart)) return RacerAnimationProfile.StateShieldStart;
+            if (info.IsName(RacerAnimationProfile.StateShieldEnd)) return RacerAnimationProfile.StateShieldEnd;
             return $"Hash({info.shortNameHash})";
         }
     }
