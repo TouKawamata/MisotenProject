@@ -251,7 +251,7 @@ public static class RaceIntroSetupMenu
         return hasFloor;
     }
 
-    private static bool TryMeasureFloorHeight(Vector3 gridPosition, out float floorHeight, out string surfaces)
+    internal static bool TryMeasureFloorHeight(Vector3 gridPosition, out float floorHeight, out string surfaces)
     {
         floorHeight = 0f;
         surfaces = "なし";
