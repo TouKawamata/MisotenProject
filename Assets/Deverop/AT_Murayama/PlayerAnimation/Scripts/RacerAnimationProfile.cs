@@ -36,6 +36,18 @@ namespace AT_Murayama.PlayerAnimation
     }
 
     /// <summary>
+    /// ブースト専用モーションの再生方式。
+    /// </summary>
+    public enum BoostAnimationPlayMode
+    {
+        [InspectorName("開始時に1回再生し、ブースト中は最終ポーズ維持（維持用クリップがあればそれをループ）")]
+        OneShotOnStart = 0,
+
+        [InspectorName("ブースト中ずっとループ再生")]
+        LoopWhileBoosting = 1
+    }
+
+    /// <summary>
     /// Player / CPU 共通のアニメーション設定プロファイル（ScriptableObject）。
     /// 必須基本モーション（SetUp / TakeOff / Fly / RightCurve / LeftCurve / Stun / Fire）に加え、
     /// 将来追加予定の拡張モーション（MoveUp / MoveDown / Boost / Shield）もスロットとして保持します。
@@ -70,7 +82,10 @@ namespace AT_Murayama.PlayerAnimation
         public const string StateStun = "Stun";
         public const string StateFire = "Fire";
         public const string StateBoost = "Boost";
+        public const string StateBoostHold = "BoostHold";
         public const string StateShield = "Shield";
+        public const string StateShieldStart = "ShieldStart";
+        public const string StateShieldEnd = "ShieldEnd";
 
         // ============================================================
         // 1. 生成・出力先設定
@@ -126,8 +141,17 @@ namespace AT_Murayama.PlayerAnimation
         [Tooltip("ブースト専用モーション（任意。未設定なら通常飛行のまま炎演出のみ）")]
         [SerializeField] private AnimationClip _boostClip;
 
-        [Tooltip("シールド専用モーション（任意。未設定なら通常飛行のままシールド演出のみ）")]
+        [Tooltip("ブースト維持用モーション（任意）。再生方式が「開始時に1回再生」のとき、Boost を再生し終えたらブーストが続く間これをループ再生します。未設定なら Boost の最終ポーズで固定します")]
+        [SerializeField] private AnimationClip _boostHoldClip;
+
+        [Tooltip("ガード（シールド）持続中のループ用モーション（任意）。開始クリップがあるときは、開始クリップを再生し終えた後にこれをループします（未設定なら開始クリップの最終ポーズで固定）。開始クリップが無いときは従来どおりガード中ずっとこれを再生します")]
         [SerializeField] private AnimationClip _shieldClip;
+
+        [Tooltip("ガード開始時に1回再生するモーション（例: Guard_s.fbx）。設定すると「開始 → 持続 → 終了」の構成になります")]
+        [SerializeField] private AnimationClip _shieldStartClip;
+
+        [Tooltip("ガード終了時（ボタンを離した・防いで消えた・ゴール）に1回再生するモーション（例: Guard_e.fbx）。未設定なら終了時は直接通常飛行へ戻ります")]
+        [SerializeField] private AnimationClip _shieldEndClip;
 
         // ============================================================
         // 4. 切り替え方式・遷移チューニング
@@ -168,6 +192,15 @@ namespace AT_Murayama.PlayerAnimation
 
         [Tooltip("Boost / Shield 拡張ステートとのクロスフェード時間（秒）")]
         [SerializeField, Range(0f, 0.5f)] private float _optionalStateTransitionDuration = 0.10f;
+
+        [Tooltip("ブーストモーションの再生方式。変更後は『① Animation FBX 最適化＆自動読込』（Loop設定の反映）→『③』（Controller再構築）の順で押してください")]
+        [SerializeField] private BoostAnimationPlayMode _boostPlayMode = BoostAnimationPlayMode.OneShotOnStart;
+
+        [Tooltip("「開始時に1回再生」かつ維持用クリップ設定時、Boost がどこまで再生されたら維持用クリップへ切り替えるか（正規化時間 0.5〜1.0）")]
+        [SerializeField, Range(0.5f, 1.0f)] private float _boostExitTime = 0.90f;
+
+        [Tooltip("ガード終了モーションがどこまで再生されたら通常飛行へ戻るか（正規化時間 0.5〜1.0）。終了モーションの最後は通常飛行とほぼ同じ姿勢なので、早めると旋回アニメへの復帰が早くなります")]
+        [SerializeField, Range(0.5f, 1.0f)] private float _shieldEndExitTime = 0.90f;
 
         // ============================================================
         // 5. 入力しきい値・ヒステリシス・スムージング
@@ -270,7 +303,10 @@ namespace AT_Murayama.PlayerAnimation
         public AnimationClip MoveUpClip { get => _moveUpClip; set => _moveUpClip = value; }
         public AnimationClip MoveDownClip { get => _moveDownClip; set => _moveDownClip = value; }
         public AnimationClip BoostClip { get => _boostClip; set => _boostClip = value; }
+        public AnimationClip BoostHoldClip { get => _boostHoldClip; set => _boostHoldClip = value; }
         public AnimationClip ShieldClip { get => _shieldClip; set => _shieldClip = value; }
+        public AnimationClip ShieldStartClip { get => _shieldStartClip; set => _shieldStartClip = value; }
+        public AnimationClip ShieldEndClip { get => _shieldEndClip; set => _shieldEndClip = value; }
         public AnimationClip RawRightCurveSourceClip { get => _rawRightCurveSourceClip; set => _rawRightCurveSourceClip = value; }
 
         public FlightTurnAnimationMode TurnMode { get => _turnMode; set => _turnMode = value; }
@@ -286,6 +322,9 @@ namespace AT_Murayama.PlayerAnimation
         public float FireTransitionDuration => _fireTransitionDuration;
         public float FireExitTime => _fireExitTime;
         public float OptionalStateTransitionDuration => _optionalStateTransitionDuration;
+        public BoostAnimationPlayMode BoostPlayMode { get => _boostPlayMode; set => _boostPlayMode = value; }
+        public float BoostExitTime => _boostExitTime;
+        public float ShieldEndExitTime => _shieldEndExitTime;
 
         public float TurnEnterThreshold => _turnEnterThreshold;
         public float TurnExitThreshold => Mathf.Min(_turnExitThreshold, _turnEnterThreshold);
@@ -311,7 +350,11 @@ namespace AT_Murayama.PlayerAnimation
         public bool HasMoveDownClip => _moveDownClip != null;
         public bool HasVerticalClips => _moveUpClip != null || _moveDownClip != null;
         public bool HasBoostClip => _boostClip != null;
+        public bool HasBoostHoldClip => _boostHoldClip != null;
         public bool HasShieldClip => _shieldClip != null;
+        public bool HasShieldStartClip => _shieldStartClip != null;
+        public bool HasShieldEndClip => _shieldEndClip != null;
+        public bool HasAnyShieldClip => _shieldClip != null || _shieldStartClip != null || _shieldEndClip != null;
 
         private void OnValidate()
         {

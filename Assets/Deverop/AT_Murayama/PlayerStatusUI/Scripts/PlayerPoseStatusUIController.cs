@@ -291,6 +291,12 @@ namespace AT_Murayama.PlayerStatusUI
         [ColorUsage(true, false)]
         [SerializeField] private Color _cameraBackgroundColor = new Color(0f, 0f, 0f, 0f);
 
+        [Tooltip("【試験的な負荷軽減】サブカメラ（方式A）を何フレームに1回描画するか。1 = 毎フレーム（従来どおり）。\n" +
+                 "2 以上にすると、描画しないフレームは前回の絵をそのまま表示し、CPU の描画準備コストを減らします（ポーズの動きは少しカクつく）。\n" +
+                 "状態が切り替わったフレームと、非表示から戻った最初のフレームは必ず描画します。Play 中のみ有効")]
+        [Range(1, 4)]
+        [SerializeField] private int _subCameraRenderInterval = 1;
+
         [Tooltip("RenderTexture表示時にUI専用アルファブレンド（Premultiplied Alpha）を適用するか（ホログラムの加算発光・走査線が背景透過時も暗くならず鮮やかに光ります）")]
         [SerializeField] private bool _usePremultipliedUIAlpha = true;
 
@@ -370,6 +376,10 @@ namespace AT_Murayama.PlayerStatusUI
         private GameObject _modelInstance;
         private Transform _rigRoot;
         private Camera _subCamera;
+        // サブカメラ描画間引き（_subCameraRenderInterval）用
+        private int _subCameraFramesSinceRender;
+        private int _subCameraLastEvalFrame = -1;
+        private PlayerUIState _subCameraLastRenderedState;
         private RenderTexture _renderTexture;
         private Canvas _uiCanvas;
         private RectTransform _uiRootRect;
@@ -1283,6 +1293,36 @@ namespace AT_Murayama.PlayerStatusUI
 
             UpdatePoseAndColors(targetState, moveInput, dt);
             UpdateUILayoutAndCamera();
+            ApplySubCameraRenderInterval(targetState);
+        }
+
+        /// <summary>
+        /// 【試験的な負荷軽減】UpdateUILayoutAndCamera がサブカメラを有効化した後に呼び、
+        /// 描画しないフレームだけサブカメラを無効にする（RenderTexture には前回の絵が残る）。
+        /// _subCameraRenderInterval が 1 のときは何もしない（従来どおり毎フレーム描画）。
+        /// </summary>
+        private void ApplySubCameraRenderInterval(PlayerUIState state)
+        {
+            int interval = _subCameraRenderInterval;
+            if (interval <= 1 || !Application.isPlaying || _subCamera == null || !_subCamera.enabled)
+            {
+                return;
+            }
+
+            int frame = Time.frameCount;
+            bool resumedAfterGap = _subCameraLastEvalFrame != frame - 1; // 非表示などで前フレームに評価していない
+            _subCameraLastEvalFrame = frame;
+            _subCameraFramesSinceRender++;
+
+            if (resumedAfterGap || state != _subCameraLastRenderedState || _subCameraFramesSinceRender >= interval)
+            {
+                // このフレームは描画する（有効のまま）
+                _subCameraFramesSinceRender = 0;
+                _subCameraLastRenderedState = state;
+                return;
+            }
+
+            _subCamera.enabled = false;
         }
 
         private void LateUpdate()

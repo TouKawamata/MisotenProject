@@ -169,7 +169,8 @@ namespace AT_Murayama.PlayerAnimation.Editor
             {
                 EditorGUILayout.HelpBox(
                     "⚠ mainRig 階層欠落があるクリップが割り当てられています。そのまま再生するとボーンパス不一致で動きません。\n" +
-                    "上の『② Right補正 ＋ 鏡像Left自動生成』を押すと、mainRig/ 補完済みの .anim に自動差し替えされます。",
+                    "Right Curve は上の『② Right補正 ＋ 鏡像Left自動生成』、それ以外（Boost 等）は『① Animation FBX 最適化＆自動読込』を押すと、\n" +
+                    "mainRig/ 補完済みの .anim（<スロット名>_Fixed.anim）に自動差し替えされます。差し替え後は『③』で Controller を再構築してください。",
                     MessageType.Warning);
             }
 

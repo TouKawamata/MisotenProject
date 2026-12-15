@@ -368,7 +368,7 @@ namespace AT_Murayama.PlayerAnimation
             bool allowStun = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasStunClip;
             bool allowFire = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasFireClip;
             bool allowBoost = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasBoostClip;
-            bool allowShield = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasShieldClip;
+            bool allowShield = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasAnyShieldClip;
 
             bool effectiveStun = allowStun && isStunned;
             bool effectiveBoost = allowBoost && isBoosting && !effectiveStun;
