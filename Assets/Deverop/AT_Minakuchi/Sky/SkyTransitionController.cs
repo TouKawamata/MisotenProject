@@ -25,12 +25,46 @@ namespace Minakuchi.Sky
         [Range(0, 1)] public float night;
         [Header("時刻と天体（12=正午、0=真夜中）")]
         [Range(0, 24)] public float timeOfDay = 10;
+        [SerializeField] private bool syncFogColor;
+        [SerializeField] private Gradient fogColorByTime = new Gradient
+        {
+            colorKeys = new[]
+            {
+                new GradientColorKey(new Color(0.06f, 0.09f, 0.18f), 0f),
+                new GradientColorKey(new Color(0.12f, 0.16f, 0.30f), 5f / 24f),
+                new GradientColorKey(new Color(0.96f, 0.75f, 0.62f), 6.5f / 24f),
+                new GradientColorKey(new Color(0.75f, 0.85f, 0.94f), 9f / 24f),
+                new GradientColorKey(new Color(0.67f, 0.81f, 0.94f), 16f / 24f),
+                new GradientColorKey(new Color(1f, 0.61f, 0.34f), 18f / 24f),
+                new GradientColorKey(new Color(0.23f, 0.23f, 0.40f), 19.25f / 24f),
+                new GradientColorKey(new Color(0.06f, 0.09f, 0.18f), 21.5f / 24f)
+            }
+        };
         [Range(0, 1)] public float upperAtmosphere;
         public float cloudHeight = -400;
         [Min(1)] public float cloudScale = 1200;
         [Min(1)] public float cloudThickness = 400;
         [Range(0.1f, 5)] public float cloudDensity = 2f;
         public bool useMeshClouds;
+        [SerializeField] private bool useIllustratedClouds;
+        [SerializeField] private bool useLayeredClouds;
+        [SerializeField] private bool volumeNearClouds;
+        [SerializeField] private bool fastVolumeClouds;
+        public bool FastVolumeClouds => fastVolumeClouds;
+        [SerializeField] private bool useBakedClouds;
+        [SerializeField] private TextAsset bakedCloudData;
+        public TextAsset BakedCloudData => useBakedClouds ? bakedCloudData : null;
+        [SerializeField, Min(0)] private float fullVolumeDistance = 60f;
+        [SerializeField, Min(1)] private float cloudBlendDistance = 100f;
+
+        public float LayeredCloudWeight(float cameraHeight)
+        {
+            if (!useLayeredClouds) return 0f;
+            if (!volumeNearClouds) return 1f;
+            float gap = Mathf.Abs(cameraHeight - cloudHeight) - Mathf.Max(1f, cloudThickness) * 0.5f;
+            return Mathf.SmoothStep(0f, 1f, (gap - fullVolumeDistance) / Mathf.Max(1f, cloudBlendDistance));
+        }
+        private float volumeBlend;
         [Range(16, 64)] public int cloudSteps = 40;
         [Range(0, 3)] public float cloudShadowStrength = 1.3f;
         [Range(0, 1)] public float cloudTopContrast = 1f;
@@ -51,6 +85,7 @@ namespace Minakuchi.Sky
         private AmbientMode previousAmbientMode;
         private Color previousSkyColor, previousEquator, previousGround;
         private float previousReflection;
+        private Color? previousFogColor;
         private float clock;
         private Vector2 cloudOffset;
         private float cloudHeightFrom, cloudHeightTarget;
@@ -71,6 +106,7 @@ namespace Minakuchi.Sky
             previousReflection = RenderSettings.reflectionIntensity;
             runtimeSky = new Material(skyTemplate) { name = "空のマテリアル（実行中）" };
             Active = this;
+            volumeBlend = 0;
             if (useMeshClouds)
             {
                 var shader = cloudMeshShader ? cloudMeshShader : Shader.Find("Minakuchi/MeshCloud");
@@ -120,6 +156,9 @@ namespace Minakuchi.Sky
                 cloudHeight = Mathf.Lerp(cloudHeightFrom, cloudHeightTarget, Mathf.SmoothStep(0, 1, progress));
             }
             if (progress >= 1) timeOfDay = Mathf.Repeat(timeOfDay, 24);
+            bool changingHeight = progress < 1 && !Mathf.Approximately(cloudHeightFrom, cloudHeightTarget);
+            volumeBlend = Mathf.MoveTowards(volumeBlend, changingHeight ? 1f : 0f,
+                Time.deltaTime / Mathf.Min(1f, Mathf.Max(0.01f, transitionSeconds * 0.25f)));
             Apply();
         }
 
@@ -131,6 +170,12 @@ namespace Minakuchi.Sky
             Vector3 sunDirection = Quaternion.Euler(0, 25, 0) * new Vector3(0, Mathf.Sin(angle), Mathf.Cos(angle));
             Vector3 moonDirection = -sunDirection;
             float hour = Mathf.Repeat(timeOfDay, 24);
+            if (syncFogColor)
+            {
+                previousFogColor ??= RenderSettings.fogColor;
+                RenderSettings.fogColor = fogColorByTime.Evaluate(hour / 24f);
+            }
+            else RestoreFogColor();
             float sunsetEnd = Mathf.Max(18.01f, sunsetEndHour);
             float nightStart = Mathf.Clamp(nightStartHour, 16, 23);
             float nightEnd = Mathf.Max(nightStart + 0.1f, nightCompleteHour);
@@ -208,6 +253,7 @@ namespace Minakuchi.Sky
             if (!isActiveAndEnabled || !runtimeSky || meshClouds || cloudCoverage <= 0) return false;
             material.CopyPropertiesFromMaterial(runtimeSky);
             material.SetFloat("_Clouds", cloudCoverage);
+            material.SetFloat("_IllustrationBlend", !useLayeredClouds && useIllustratedClouds ? Mathf.SmoothStep(1, 0, volumeBlend) : 0);
             material.SetInt("_CloudSteps", Mathf.Clamp(cloudSteps, 16, 64));
             material.SetFloat("_CloudShadowStrength", cloudShadowStrength);
             material.SetFloat("_CloudTopContrast", cloudTopContrast);
@@ -216,6 +262,13 @@ namespace Minakuchi.Sky
             material.SetFloat("_CloudHour", Mathf.Repeat(timeOfDay, 24));
             material.SetFloat("_CloudPassageStrength", cloudPassageStrength);
             return true;
+        }
+
+        private void RestoreFogColor()
+        {
+            if (!previousFogColor.HasValue) return;
+            RenderSettings.fogColor = previousFogColor.Value;
+            previousFogColor = null;
         }
 
         private void OnDisable()
@@ -230,6 +283,7 @@ namespace Minakuchi.Sky
             }
             if (ownsEnvironment && RenderSettings.skybox == runtimeSky)
             {
+                RestoreFogColor();
                 RenderSettings.skybox = previousSky;
                 RenderSettings.sun = previousSun;
                 RenderSettings.ambientMode = previousAmbientMode;
