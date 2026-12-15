@@ -21,7 +21,7 @@ MonoBehaviour:
   _lifetime: 4
   _hitRadius: 2.5
   _spawnForwardOffset: 1.72
-  _spawnRightOffset: 0.37
+  _spawnRightOffset: -0.37
   _spawnUpOffset: 2.39
   _courseLookAhead: 25
   _turnSpeed: 270
