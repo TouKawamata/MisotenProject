@@ -37436,6 +37436,34 @@ PrefabInstance:
       value: 8
       objectReference: {fileID: 0}
     - target: {fileID: 5809688119142477144, guid: b32e49891b264eb449904e2846a84cc7, type: 3}
+      propertyPath: syncFogColor
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5809688119142477144, guid: b32e49891b264eb449904e2846a84cc7, type: 3}
+      propertyPath: useIllustratedClouds
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5809688119142477144, guid: b32e49891b264eb449904e2846a84cc7, type: 3}
+      propertyPath: useLayeredClouds
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5809688119142477144, guid: b32e49891b264eb449904e2846a84cc7, type: 3}
+      propertyPath: volumeNearClouds
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5809688119142477144, guid: b32e49891b264eb449904e2846a84cc7, type: 3}
+      propertyPath: fastVolumeClouds
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5809688119142477144, guid: b32e49891b264eb449904e2846a84cc7, type: 3}
+      propertyPath: useBakedClouds
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5809688119142477144, guid: b32e49891b264eb449904e2846a84cc7, type: 3}
+      propertyPath: bakedCloudData
+      value:
+      objectReference: {fileID: 4900000, guid: b0905d5dcba44a4d9b93d9593957e246, type: 3}
+    - target: {fileID: 5809688119142477144, guid: b32e49891b264eb449904e2846a84cc7, type: 3}
       propertyPath: cloudHeight
       value: 600
       objectReference: {fileID: 0}

@@ -14,7 +14,7 @@ OcclusionCullingSettings:
 RenderSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 10
-  m_Fog: 0
+  m_Fog: 1
   m_FogColor: {r: 0.7283019, g: 0.7283019, b: 0.7283019, a: 1}
   m_FogMode: 3
   m_FogDensity: 0.001
@@ -10604,6 +10604,7 @@ MonoBehaviour:
   _closeSeName: 
   _selectMoveSeName: 
   _decideSeName: 
+  _calibrationResumeSeName: 
   _backdropColor: {r: 0.02, g: 0.05, b: 0.1, a: 0.78}
   _panelBgColor: {r: 0.05, g: 0.1, b: 0.18, a: 0.96}
   _accentCyanColor: {r: 0.18, g: 0.86, b: 1, a: 1}
@@ -21133,7 +21134,6 @@ MonoBehaviour:
   _raceManager: {fileID: 1756386251}
   _player: {fileID: 900000002}
   _countdownSE: 
-  _goSE: 
   _goalSE: 
   _boostLoopSE: 
   _shieldStartSE: 
