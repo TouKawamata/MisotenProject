@@ -60,8 +60,10 @@ namespace AT_Murayama.PauseMenu
         [SerializeField] private string _closeSeName = "";
         [Tooltip("キーボード/ホバーで項目選択が動いた時に鳴らす SE クリップ名（空欄なら再生しない）")]
         [SerializeField] private string _selectMoveSeName = "";
-        [Tooltip("ボタン決定・キャリブレーション確定時に鳴らす SE クリップ名（空欄なら再生しない）")]
+        [Tooltip("ボタン決定時（リスタート・タイトルへ・キャリブレーション開始）に鳴らす SE クリップ名（空欄なら再生しない）")]
         [SerializeField] private string _decideSeName = "";
+        [Tooltip("キャリブレーション画面から Enter で再開するときに鳴らす SE クリップ名（空欄なら再生しない）")]
+        [SerializeField] private string _calibrationResumeSeName = "";
 
         [Header("ビジュアル・カラー設定")]
         [SerializeField] private Color _backdropColor = new Color(0.02f, 0.05f, 0.10f, 0.78f);
@@ -400,7 +402,7 @@ namespace AT_Murayama.PauseMenu
             {
                 ClearEventSystemSelection();
                 RestoreBgmIfPaused();
-                PlayUiSe(_decideSeName);
+                PlayUiSe(_calibrationResumeSeName);
 
                 // 仕様：走行中（Racing）のときだけ timeScale = 0 のまま ResumeWithCountdownAsync() を呼ぶ。
                 // スタート演出中・最初のカウントダウン中・RaceManager 未配置時は timeScale = 1f に戻す。

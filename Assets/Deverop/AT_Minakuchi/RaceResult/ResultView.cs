@@ -23,21 +23,35 @@ public sealed class ResultView : MonoBehaviour
         _hitCount.text = result == null ? "--" : result.HitCount.ToString();
     }
 
+    // 今の結果のタイムランク（ランク別の観客SEなど、表示以外でも使う）。
+    public ETimeRank TimeRank => GetTimeRank(RaceResultStore.Latest);
+
+    private ETimeRank GetTimeRank(PlayerResultData result)
+    {
+        if (result == null) return ETimeRank.None;
+        if (result.FinishTime <= _sRankMaxSeconds) return ETimeRank.S;
+        if (result.FinishTime <= _aRankMaxSeconds) return ETimeRank.A;
+        return ETimeRank.B;
+    }
+
     private void UpdateTimeRank(PlayerResultData result)
     {
-        if (result == null)
+        switch (GetTimeRank(result))
         {
-            _timeRank.text = "–";
-            _timeRank.colorGradient = new VertexGradient(new Color32(180, 186, 196, 255));
-            return;
+            case ETimeRank.S:
+                SetTimeRank("S", new Color32(255, 246, 170, 255), new Color32(242, 174, 35, 255));
+                break;
+            case ETimeRank.A:
+                SetTimeRank("A", new Color32(255, 151, 144, 255), new Color32(244, 58, 53, 255));
+                break;
+            case ETimeRank.B:
+                SetTimeRank("B", new Color32(145, 220, 255, 255), new Color32(51, 134, 255, 255));
+                break;
+            default:
+                _timeRank.text = "–";
+                _timeRank.colorGradient = new VertexGradient(new Color32(180, 186, 196, 255));
+                break;
         }
-
-        if (result.FinishTime <= _sRankMaxSeconds)
-            SetTimeRank("S", new Color32(255, 246, 170, 255), new Color32(242, 174, 35, 255));
-        else if (result.FinishTime <= _aRankMaxSeconds)
-            SetTimeRank("A", new Color32(255, 151, 144, 255), new Color32(244, 58, 53, 255));
-        else
-            SetTimeRank("B", new Color32(145, 220, 255, 255), new Color32(51, 134, 255, 255));
     }
 
     private void SetTimeRank(string rank, Color top, Color bottom)
