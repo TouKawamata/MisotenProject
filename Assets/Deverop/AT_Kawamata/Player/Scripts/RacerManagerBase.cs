@@ -540,9 +540,10 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
         _boost.ForceStop(lockDuration);
     }
 
-    void IGimmickRacer.StopFlight()
+    void IGimmickRacer.StopFlight(float holdDuration)
     {
         _flightController.Stop();
+        _flightController.HoldStill(holdDuration);
     }
 
     bool IGimmickRacer.TryBlockWithShield()
