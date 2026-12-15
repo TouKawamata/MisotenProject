@@ -7,6 +7,9 @@ using UnityEngine;
 // ・ポーズ中のBGM停止とポーズメニューのSEは、PauseMenuが直接AudioManagerを呼んでいるので、ここでは扱わない。
 public sealed class GameAudio : SceneAudioBase
 {
+    // カウントダウンの音を鳴らし始める数（音が「3, 2, 1, GO」で入っているため）。
+    private const int CountdownSEStartCount = 3;
+
     [Header("参照")]
     [SerializeField] private RaceManager _raceManager;
 
@@ -14,11 +17,8 @@ public sealed class GameAudio : SceneAudioBase
     [SerializeField] private RacerManagerBase _player;
 
     [Header("SE：レースの進行")]
-    [Tooltip("カウントダウンの3, 2, 1")]
+    [Tooltip("カウントダウン（3, 2, 1, GOまで入った1本の音）。3のときに1回だけ鳴らす")]
     [SerializeField] private string _countdownSE;
-
-    [Tooltip("カウントダウンのGO")]
-    [SerializeField] private string _goSE;
 
     [Tooltip("Playerがゴールしたとき")]
     [SerializeField] private string _goalSE;
@@ -148,9 +148,13 @@ public sealed class GameAudio : SceneAudioBase
         }
     }
 
+    // カウントダウンの音は3, 2, 1, GOまで入った1本なので、3のときに1回だけ鳴らす。
     private void OnCountdownChanged(int count)
     {
-        PlaySE(count > 0 ? _countdownSE : _goSE);
+        if (count == CountdownSEStartCount)
+        {
+            PlaySE(_countdownSE);
+        }
     }
 
     private void OnRacerFinished(IReadOnlyRacerData data)
