@@ -175,6 +175,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Minakuchi.Sky.SkyTransitionController
   skyTemplate: {fileID: 2100000, guid: d14e67030a1321549a71cbb35186851b, type: 2}
   sun: {fileID: 6454354765493393146}
+  showSunDisk: 0
   moon: {fileID: 3851208975920090820}
   atmosphereEnabled: 0
   enableSunsetTint: 1
@@ -188,12 +189,51 @@ MonoBehaviour:
   cloudCoverage: 1
   night: 0
   timeOfDay: 10
+  syncFogColor: 1
+  fogColorByTime:
+    serializedVersion: 2
+    key0: {r: 0.06, g: 0.09, b: 0.18, a: 1}
+    key1: {r: 0.12, g: 0.16, b: 0.3, a: 1}
+    key2: {r: 0.96, g: 0.75, b: 0.62, a: 0}
+    key3: {r: 0.75, g: 0.85, b: 0.94, a: 0}
+    key4: {r: 0.67, g: 0.81, b: 0.94, a: 0}
+    key5: {r: 1, g: 0.61, b: 0.34, a: 0}
+    key6: {r: 0.23, g: 0.23, b: 0.4, a: 0}
+    key7: {r: 0.06, g: 0.09, b: 0.18, a: 0}
+    ctime0: 0
+    ctime1: 13653
+    ctime2: 17749
+    ctime3: 24576
+    ctime4: 43690
+    ctime5: 49151
+    ctime6: 52565
+    ctime7: 58708
+    atime0: 0
+    atime1: 65535
+    atime2: 0
+    atime3: 0
+    atime4: 0
+    atime5: 0
+    atime6: 0
+    atime7: 0
+    m_Mode: 0
+    m_ColorSpace: -1
+    m_NumColorKeys: 8
+    m_NumAlphaKeys: 2
   upperAtmosphere: 0
   cloudHeight: -400
   cloudScale: 1200
   cloudThickness: 400
   cloudDensity: 2
   useMeshClouds: 0
+  useIllustratedClouds: 1
+  useLayeredClouds: 1
+  volumeNearClouds: 1
+  fastVolumeClouds: 1
+  useBakedClouds: 1
+  bakedCloudData: {fileID: 4900000, guid: b0905d5dcba44a4d9b93d9593957e246, type: 3}
+  fullVolumeDistance: 60
+  cloudBlendDistance: 100
   cloudSteps: 40
   cloudShadowStrength: 1.3
   cloudTopContrast: 1
