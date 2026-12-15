@@ -8,6 +8,7 @@ using UnityEngine;
 // 撃つ操作で残弾を減らして構えに入り（発射のアニメーションは残弾の減りを見て始まる）、JammerProfileのFireDelay後に弾を出す。
 // Warning Duration（予告）があるときは、操作してすぐは残弾を減らさず、弾が出るFireDelay前になってから減らして構えに入る。
 // 標的がいなければ撃たない（弾は減らない）。構えている間に標的がいなくなった・スタンした場合は、弾を出さずに残弾を戻す。弾は1発ずつ回復する（最大数より少ない間だけタイマーが進み、撃ってもリセットしない）。
+// 弾を出す位置は、JammerProfileのSpawn Offset。Muzzleが入っている間（Playerの1人称の溜め弾。JammerChargeView）は、その位置から出す。
 // 種類の切り替えは、Inspectorのボタン（JammerLauncherEditor）かSelectTypeで行う。
 public class JammerLauncher : MonoBehaviour
 {
@@ -20,7 +21,7 @@ public class JammerLauncher : MonoBehaviour
     [SerializeField] private int _currentTypeIndex;
 
     [Header("予告")]
-    [Tooltip("撃つ操作をしてから弾が出るまでの、予告の秒数（CPU用。この間、狙われたPlayerの画面に「！」が出る）。JammerProfileのFire Delayより短いとき（0など）は、予告なしでFire Delay後に出る")]
+    [Tooltip("撃つ操作をしてから弾が出るまでの、予告の秒数。CPUではこの間、狙われたPlayerの画面に「！」が出る。Playerでは1人称の腕の溜めの長さになる（腕の再生速度は自動で合う）。JammerProfileのFire Delayより短いとき（0など）は、予告なしでFire Delay後に出る")]
     [Min(0f)]
     [SerializeField] private float _warningDuration = 0f;
 
@@ -34,6 +35,9 @@ public class JammerLauncher : MonoBehaviour
     // 構えている弾の種類（構えていなければnull）と、弾が出るまでの残り秒数。
     private JammerTypeProfile _pendingType;
     private float _pendingTimer;
+
+    // 構え始めたときの、弾が出るまでの秒数（FireProgressの計算に使う）。
+    private float _pendingDuration;
 
     // 構えている弾の分の残弾を、もう減らしたか（予告の間はまだ減らさない）。
     private bool _isPendingAmmoSpent;
@@ -57,12 +61,24 @@ public class JammerLauncher : MonoBehaviour
     // 弾を出す前の、予告・構えの間か。
     public bool IsFirePending => _pendingType != null;
 
+    // 予告・構えの進み（0：撃つ操作をした瞬間～1：弾が出る瞬間）。構えていなければ0。1人称の腕・溜め弾が読む。
+    public float FireProgress => _pendingType == null ? 0f : _pendingDuration > 0f ? Mathf.Clamp01(1f - _pendingTimer / _pendingDuration) : 1f;
+
+    // 弾のスケール（見た目の大きさ）。溜め弾を同じ大きさにするのに使う。
+    public float ProjectileScale => _profile != null && _profile.ProjectilePrefab != null ? _profile.ProjectilePrefab.transform.localScale.x : 1f;
+
+    // 弾を出す位置。nullなら、JammerProfileのSpawn Offsetの位置から出す。
+    public Transform Muzzle { get; set; }
+
     // 予告・構えの間に狙っているレーサー。構えていない・リングを狙っている・標的がいないときはnull。警告のUIが読む。
     public IReadOnlyRacerData PendingTarget { get; private set; }
 
     // 弾を撃った瞬間（標的がいなくて撃てなかったときは出ない）。引数は弾の種類。発射音などの演出に使う。
     // UnityEngine.Objectと名前がぶつからないよう、usingは足さずにSystem.Actionと書く。
     public event System.Action<JammerTypeProfile> Fired;
+
+    // 残弾を減らして構えに入った瞬間（弾が出るFire Delay前。発射のアニメーションが始まるのと同じとき）。通信相手の画面へ知らせるのに使う。
+    public event System.Action FireStarted;
 
     // 今撃てるか（残弾があり、発射間隔が過ぎていて、種類・弾のプレハブが設定されている）。標的がいるかは含めない。CPUの判断が読む。
     public bool CanFire => _profile != null && _profile.ProjectilePrefab != null && CurrentType != null && _pendingType == null && Ammo > 0 && _fireIntervalTimer <= 0f;
@@ -164,6 +180,7 @@ public class JammerLauncher : MonoBehaviour
             {
                 Ammo--;
                 _isPendingAmmoSpent = true;
+                FireStarted?.Invoke();
             }
         }
 
@@ -213,7 +230,8 @@ public class JammerLauncher : MonoBehaviour
 
         _fireIntervalTimer = _profile.FireInterval;
         _pendingType = type;
-        _pendingTimer = Mathf.Max(_warningDuration, _profile.FireDelay);
+        _pendingDuration = Mathf.Max(_warningDuration, _profile.FireDelay);
+        _pendingTimer = _pendingDuration;
         TickPendingFire(0f, owner, racers, ownerGuide);
     }
 
@@ -228,10 +246,12 @@ public class JammerLauncher : MonoBehaviour
         JammerTypeProfile type = _pendingType;
         Transform ownerTransform = owner.Transform;
         Vector3 forward = ownerTransform.forward;
-        Vector3 position = ownerTransform.position
-            + forward * _profile.SpawnForwardOffset
-            + ownerTransform.right * _profile.SpawnRightOffset
-            + ownerTransform.up * _profile.SpawnUpOffset;
+        Vector3 position = Muzzle != null
+            ? Muzzle.position
+            : ownerTransform.position
+                + forward * _profile.SpawnForwardOffset
+                + ownerTransform.right * _profile.SpawnRightOffset
+                + ownerTransform.up * _profile.SpawnUpOffset;
 
         if (type.TargetsRing)
         {
