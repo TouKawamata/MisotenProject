@@ -18,19 +18,19 @@ public static class NetworkServerLauncher
             return;
         }
 
-        Launch(NetworkLaunchSettings.GetPort(NetworkSession.DefaultPort), ServerFrameRate, LobbySceneName, GameSceneName, NetworkLaunchSettings.GetOpponentWait(NetworkSession.DefaultOpponentWaitSeconds));
+        Launch(NetworkLaunchSettings.GetPort(NetworkSession.DefaultPort), ServerFrameRate, LobbySceneName, GameSceneName, NetworkLaunchSettings.GetOpponentWait(NetworkSession.DefaultOpponentWaitSeconds), NetworkLaunchSettings.GetNoCpu(false));
     }
 
     // サーバーを始め、待ち場所のシーン（lobbySceneName。空ならこのシーンのまま）へ移る。始められなければfalse。
-    // opponentWaitSecondsは、相手を待つ秒数。
-    public static bool Launch(ushort port, int frameRate, string lobbySceneName, string gameSceneName, float opponentWaitSeconds)
+    // opponentWaitSecondsは、相手を待つ秒数。noCpuなら、CPUなし（プレイヤー2人だけの1v1）。
+    public static bool Launch(ushort port, int frameRate, string lobbySceneName, string gameSceneName, float opponentWaitSeconds, bool noCpu)
     {
-        if (NetworkSession.StartServer(port, frameRate, gameSceneName, opponentWaitSeconds) == null)
+        if (NetworkSession.StartServer(port, frameRate, gameSceneName, opponentWaitSeconds, noCpu) == null)
         {
             return false;
         }
 
-        Debug.Log($"NetworkServerLauncher: サーバーとして起動しました（ポート {port}、相手を待つ秒数 {opponentWaitSeconds}）");
+        Debug.Log($"NetworkServerLauncher: サーバーとして起動しました（ポート {port}、{(noCpu ? "CPUなしの1v1（相手が来るまで待つ）" : $"相手を待つ秒数 {opponentWaitSeconds}")}）");
         if (string.IsNullOrEmpty(lobbySceneName))
         {
             return true;

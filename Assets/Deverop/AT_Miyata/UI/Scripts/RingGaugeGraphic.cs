@@ -6,6 +6,8 @@ using UnityEngine.UI;
 /// 真下から円に沿って、角度で色が付いていく。色が付く前の部分は半透明のグレーで表示する。
 /// パラメータは頂点データで渡すので、エディタ上でもインスペクターを触るとすぐ見た目に反映される。
 /// 四角形のうち、短い辺に合わせた正方形の中に描く。
+/// 目印の線（Marker）を1本引ける（ブーストが使えるようになる量など）。
+/// 光（Glow：にじみ・芯の明るさ）は頂点データに空きがないので、ゲージごとにマテリアルを複製して値を入れる（保存しない）。
 /// </summary>
 [RequireComponent(typeof(CanvasRenderer))]
 public class RingGaugeGraphic : MaskableGraphic
@@ -46,6 +48,39 @@ public class RingGaugeGraphic : MaskableGraphic
 
     [Tooltip("色が付く前の部分の色")]
     [SerializeField] private Color _emptyColor = new Color(0.5f, 0.5f, 0.5f, 0.4f);
+
+    [Header("Marker")]
+    [Tooltip("ONなら、ゲージの上に目印の線を1本引く")]
+    [SerializeField] private bool _markerEnabled = false;
+
+    [Tooltip("目印の位置（0～1。ゲージの進捗と同じ目盛り）")]
+    [SerializeField, Range(0f, 1f)] private float _markerPosition = 0.1f;
+
+    [Tooltip("目印の太さ（ピクセル）")]
+    [SerializeField, Range(0.5f, 20f)] private float _markerWidth = 4f;
+
+    [Tooltip("目印がリングの内側・外側にはみ出す長さ（半径1 = 四角形の端）")]
+    [SerializeField, Range(0f, 0.3f)] private float _markerOverhang = 0.04f;
+
+    [Tooltip("目印の色（不透明度は使わない。全体の濃さは Graphic の Color に従う）")]
+    [SerializeField] private Color _markerColor = Color.white;
+
+    [Header("Glow")]
+    [Tooltip("色が付いた部分の周りに広がる光の強さ（0で光らない）")]
+    [SerializeField, Range(0f, 2f)] private float _glowStrength = 0f;
+
+    [Tooltip("光が広がる幅（半径1 = 四角形の端）。この幅で約 1/3 まで弱まる")]
+    [SerializeField, Range(0.005f, 0.3f)] private float _glowWidth = 0.05f;
+
+    [Tooltip("色が付いた部分の、太さの真ん中を白に近づける強さ（光っている芯に見せる）")]
+    [SerializeField, Range(0f, 1f)] private float _coreBrightness = 0f;
+
+    private static readonly int GlowWidthId = Shader.PropertyToID("_GlowWidth");
+    private static readonly int GlowStrengthId = Shader.PropertyToID("_GlowStrength");
+    private static readonly int CoreBrightnessId = Shader.PropertyToID("_CoreBrightness");
+
+    private Material _glowMaterial;
+    private Material _glowSource;
 
     /// <summary>0～1の進捗。変わったときだけ再描画する。</summary>
     public float Progress
@@ -94,6 +129,23 @@ public class RingGaugeGraphic : MaskableGraphic
         }
     }
 
+    /// <summary>目印の位置（0～1）。変わったときだけ再描画する。</summary>
+    public float MarkerPosition
+    {
+        get => _markerPosition;
+        set
+        {
+            float clamped = Mathf.Clamp01(value);
+            if (Mathf.Approximately(clamped, _markerPosition))
+            {
+                return;
+            }
+
+            _markerPosition = clamped;
+            SetVerticesDirty();
+        }
+    }
+
     public override Material defaultMaterial
     {
         get
@@ -118,6 +170,64 @@ public class RingGaugeGraphic : MaskableGraphic
     {
         base.OnEnable();
         EnsureCanvasChannels();
+    }
+
+    protected override void OnDisable()
+    {
+        base.OnDisable();
+        DestroyGlowMaterial();
+    }
+
+    protected override void OnDestroy()
+    {
+        base.OnDestroy();
+        DestroyGlowMaterial();
+    }
+
+    /// <summary>光の値を入れたマテリアル（ゲージごとの複製）を描画に使う</summary>
+    public override Material GetModifiedMaterial(Material baseMaterial)
+    {
+        Material source = base.GetModifiedMaterial(baseMaterial);
+        if (_glowStrength <= 0f && _coreBrightness <= 0f)
+        {
+            return source;
+        }
+
+        if (_glowMaterial == null || _glowSource != source)
+        {
+            DestroyGlowMaterial();
+            _glowMaterial = new Material(source)
+            {
+                name = source.name + " (Glow)",
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            _glowSource = source;
+        }
+
+        _glowMaterial.SetFloat(GlowWidthId, _glowWidth);
+        _glowMaterial.SetFloat(GlowStrengthId, _glowStrength);
+        _glowMaterial.SetFloat(CoreBrightnessId, _coreBrightness);
+        return _glowMaterial;
+    }
+
+    private void DestroyGlowMaterial()
+    {
+        if (_glowMaterial == null)
+        {
+            return;
+        }
+
+        if (Application.isPlaying)
+        {
+            Destroy(_glowMaterial);
+        }
+        else
+        {
+            DestroyImmediate(_glowMaterial);
+        }
+
+        _glowMaterial = null;
+        _glowSource = null;
     }
 
     protected override void OnCanvasHierarchyChanged()
@@ -161,22 +271,37 @@ public class RingGaugeGraphic : MaskableGraphic
         Vector4 empty = isLinear ? _emptyColor.linear : _emptyColor;
         Color32 tint = color;
 
-        AddVertex(vh, center + new Vector2(-half, -half), new Vector2(0f, 0f), tint, gauge, arc, fill, empty);
-        AddVertex(vh, center + new Vector2(-half, half), new Vector2(0f, 1f), tint, gauge, arc, fill, empty);
-        AddVertex(vh, center + new Vector2(half, half), new Vector2(1f, 1f), tint, gauge, arc, fill, empty);
-        AddVertex(vh, center + new Vector2(half, -half), new Vector2(1f, 0f), tint, gauge, arc, fill, empty);
+        // 目印：位置と太さは uv0.zw（位置が負なら引かない）、はみ出しは gauge.w、色は arc.w（RGB を 8bit ずつ1つの数に詰める）
+        // 法線（normal）は UI を回したときに一緒に回されるので使わない
+        Vector2 marker = new Vector2(_markerEnabled ? _markerPosition : -1f, _markerWidth);
+        gauge.w = _markerOverhang;
+        arc.w = PackColor(isLinear ? _markerColor.linear : _markerColor);
+
+        AddVertex(vh, center + new Vector2(-half, -half), new Vector2(0f, 0f), marker, tint, gauge, arc, fill, empty);
+        AddVertex(vh, center + new Vector2(-half, half), new Vector2(0f, 1f), marker, tint, gauge, arc, fill, empty);
+        AddVertex(vh, center + new Vector2(half, half), new Vector2(1f, 1f), marker, tint, gauge, arc, fill, empty);
+        AddVertex(vh, center + new Vector2(half, -half), new Vector2(1f, 0f), marker, tint, gauge, arc, fill, empty);
 
         vh.AddTriangle(0, 1, 2);
         vh.AddTriangle(2, 3, 0);
     }
 
-    private static void AddVertex(VertexHelper vh, Vector2 position, Vector2 uv, Color32 tint,
+    /// <summary>RGB を 8bit ずつ、1つの数（0～16777215。float でずれずに表せる）に詰める</summary>
+    private static float PackColor(Color c)
+    {
+        int r = Mathf.RoundToInt(Mathf.Clamp01(c.r) * 255f);
+        int g = Mathf.RoundToInt(Mathf.Clamp01(c.g) * 255f);
+        int b = Mathf.RoundToInt(Mathf.Clamp01(c.b) * 255f);
+        return r * 65536 + g * 256 + b;
+    }
+
+    private static void AddVertex(VertexHelper vh, Vector2 position, Vector2 uv, Vector2 marker, Color32 tint,
         Vector4 gauge, Vector4 arc, Vector4 fill, Vector4 empty)
     {
         UIVertex v = UIVertex.simpleVert;
         v.position = position;
         v.color = tint;
-        v.uv0 = uv;
+        v.uv0 = new Vector4(uv.x, uv.y, marker.x, marker.y);
         v.uv1 = gauge;
         v.uv2 = arc;
         v.uv3 = fill;
@@ -189,6 +314,7 @@ public class RingGaugeGraphic : MaskableGraphic
     {
         base.OnValidate();
         EnsureCanvasChannels();
+        SetMaterialDirty();
     }
 #endif
 }

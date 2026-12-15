@@ -379,9 +379,14 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
         _boost.Tick(deltaTime, canControl && input.BoostHeld, !_effects.IsBoostRecoveryStopped);
         _shield.Tick(deltaTime, canControl && input.ShieldHeld);
 
-        // 妨害弾。スタン中は撃てない（再装填は進む）。
+        // 妨害弾。スタン中は撃てない（再装填は進む）。構えている間にスタンしたら、弾は出ない。
         if (_jammerLauncher != null)
         {
+            if (!canControl)
+            {
+                _jammerLauncher.CancelPendingFire();
+            }
+
             _jammerLauncher.Tick(deltaTime, data, Racers, CourseGuide, canControl && input.JammerPressed);
         }
 

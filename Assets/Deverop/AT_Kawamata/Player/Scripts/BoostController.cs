@@ -54,6 +54,9 @@ public class BoostController : MonoBehaviour
     // 0～1。
     public float GaugeNormalized => MaxGauge > 0f ? Gauge / MaxGauge : 0f;
 
+    // 発動できるようになるゲージの量（0～1）。HUD でゲージに線を引くのに使う。
+    public float MinGaugeToActivateNormalized => _profile != null && MaxGauge > 0f ? _profile.MinGaugeToActivate / MaxGauge : 0f;
+
     // 直近に発動したときの順位の割合（と補正の倍率）で確定した、1秒あたりの消費量。
     public float ConsumptionPerSecond { get; private set; }
 

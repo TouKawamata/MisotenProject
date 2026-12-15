@@ -32,6 +32,8 @@ namespace AT_Murayama.SpeedRingPostProcess
         {
             public object Owner;
             public float Strength;
+            public bool HasColors;
+            public SpeedRingColorSet Colors;
         }
 
         private const int MaxOwnerEntries = 8;
@@ -90,6 +92,11 @@ namespace AT_Murayama.SpeedRingPostProcess
         private float _impactRemaining;
         private float _animTime;
         private bool _ownsGlobals;
+
+        // 減速の色の差し替え（色を指定した要求を表示しているときだけ true。フェードアウト中も保つ）
+        private bool _usesDecelColors;
+        private SpeedRingColorSet _decelColors;
+        private bool _lastDecelHasColors;
 
         // --- 読み取り専用ステータス（Editor モニター・単体テスト用） ---
         public ActiveMode CurrentVisualMode => _visualMode;
@@ -196,6 +203,23 @@ namespace AT_Murayama.SpeedRingPostProcess
             }
 
             SetOwner(_decelOwners, ref _decelOwnerCount, owner, Mathf.Clamp01(strengthRate));
+            _lastDecelHasColors = false;
+            OnModeTriggered(ActiveMode.Decel);
+        }
+
+        /// <summary>
+        /// 【方式1: Owner指定・色違い】減速リングの見た目のまま、色だけを差し替えて開始。終了時は同じ owner で StopSlowDown を呼ぶ。
+        /// 減速リングと重なったときは、後から始まったほうの色を出し、それが終わると残ったほうの色に戻る。
+        /// </summary>
+        public void PlaySlowDown(object owner, float strengthRate, in SpeedRingColorSet colors)
+        {
+            if (!isActiveAndEnabled || owner == null)
+            {
+                return;
+            }
+
+            SetOwner(_decelOwners, ref _decelOwnerCount, owner, Mathf.Clamp01(strengthRate), true, colors);
+            _lastDecelHasColors = true;
             OnModeTriggered(ActiveMode.Decel);
         }
 
@@ -241,6 +265,7 @@ namespace AT_Murayama.SpeedRingPostProcess
 
             _decelTimer = Mathf.Max(_decelTimer, duration);
             _decelTimerStrength = Mathf.Max(_decelTimerStrength, Mathf.Clamp01(strengthRate));
+            _lastDecelHasColors = false;
             OnModeTriggered(ActiveMode.Decel);
         }
 
@@ -463,6 +488,16 @@ namespace AT_Murayama.SpeedRingPostProcess
 
             bool isDecel = _visualMode == ActiveMode.Decel;
             SpeedRingVisualConfig cfg = isDecel ? EffectiveDecelConfig : EffectiveAccelConfig;
+            if (isDecel)
+            {
+                UpdateDecelColors();
+                if (_usesDecelColors)
+                {
+                    cfg.vignetteColor = _decelColors.vignetteColor;
+                    cfg.patternColor = _decelColors.patternColor;
+                    cfg.accentColor = _decelColors.accentColor;
+                }
+            }
 
             // Smoothstep風の心地よいカーブをかけて視覚的な立ち上がり・フェードアウトを上質にする
             float curvedStrength = _currentStrength * _currentStrength * (3f - 2f * _currentStrength);
@@ -470,6 +505,35 @@ namespace AT_Murayama.SpeedRingPostProcess
 
             SpeedRingPostProcessGlobals.Push(in cfg, isDecel, curvedStrength, _animTime, impact);
             _ownsGlobals = true;
+        }
+
+        // いま有効な減速の要求から、色を差し替えるかを決める。要求がなくなった後（フェードアウト中）は直前の色のままにする。
+        private void UpdateDecelColors()
+        {
+            bool hasDefault = _decelTimer > 0f;
+            int colored = -1;
+            for (int i = 0; i < _decelOwnerCount; i++)
+            {
+                if (_decelOwners[i].HasColors)
+                {
+                    colored = i;
+                }
+                else
+                {
+                    hasDefault = true;
+                }
+            }
+
+            if (colored < 0 && !hasDefault)
+            {
+                return;
+            }
+
+            _usesDecelColors = colored >= 0 && (_lastDecelHasColors || !hasDefault);
+            if (_usesDecelColors)
+            {
+                _decelColors = _decelOwners[colored].Colors;
+            }
         }
 
         private float GetNormalizedImpact()
@@ -496,6 +560,8 @@ namespace AT_Murayama.SpeedRingPostProcess
             _lastTriggeredMode = ActiveMode.None;
             _currentStrength = 0f;
             _impactRemaining = 0f;
+            _usesDecelColors = false;
+            _lastDecelHasColors = false;
 
             if (clearGlobals)
             {
@@ -504,13 +570,15 @@ namespace AT_Murayama.SpeedRingPostProcess
             }
         }
 
-        private static void SetOwner(OwnerEntry[] table, ref int count, object owner, float strength)
+        private static void SetOwner(OwnerEntry[] table, ref int count, object owner, float strength, bool hasColors = false, SpeedRingColorSet colors = default)
         {
             for (int i = 0; i < count; i++)
             {
                 if (ReferenceEquals(table[i].Owner, owner))
                 {
                     table[i].Strength = strength;
+                    table[i].HasColors = hasColors;
+                    table[i].Colors = colors;
                     return;
                 }
             }
@@ -519,6 +587,8 @@ namespace AT_Murayama.SpeedRingPostProcess
             {
                 table[count].Owner = owner;
                 table[count].Strength = strength;
+                table[count].HasColors = hasColors;
+                table[count].Colors = colors;
                 count++;
             }
         }

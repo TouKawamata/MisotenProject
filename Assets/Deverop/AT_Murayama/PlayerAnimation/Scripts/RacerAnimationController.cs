@@ -44,6 +44,7 @@ namespace AT_Murayama.PlayerAnimation
         private static readonly int HashStateSetUp = Animator.StringToHash(RacerAnimationProfile.StateSetUp);
         private static readonly int HashStateFly = Animator.StringToHash(RacerAnimationProfile.StateFly);
         private static readonly int HashStateFlightBlend = Animator.StringToHash(RacerAnimationProfile.StateFlightBlend);
+        private static readonly int HashStateFire = Animator.StringToHash(RacerAnimationProfile.StateFire);
 
         [Header("1. プロファイル＆アニメーター参照")]
         [Tooltip("アニメーションクリップ・しきい値・方式設定を保持するプロファイル")]
@@ -367,7 +368,7 @@ namespace AT_Murayama.PlayerAnimation
             bool allowStun = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasStunClip;
             bool allowFire = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasFireClip;
             bool allowBoost = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasBoostClip;
-            bool allowShield = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasShieldClip;
+            bool allowShield = !_ignoreUnassignedClipTriggers || _profile == null || _profile.HasAnyShieldClip;
 
             bool effectiveStun = allowStun && isStunned;
             bool effectiveBoost = allowBoost && isBoosting && !effectiveStun;
@@ -388,9 +389,10 @@ namespace AT_Murayama.PlayerAnimation
                 _characterAnimator.SetTrigger(HashStartPlay);
             }
 
+            // 弾は JammerProfile の Fire Delay 後（右腕が伸び切る時刻）に出るため、旋回などの遷移待ちで遅れる Trigger ではなく、その場で Fire を頭から再生する
             if (fireTriggered && allowFire && _hasRaceStarted && !effectiveStun)
             {
-                _characterAnimator.SetTrigger(HashFire);
+                _characterAnimator.CrossFadeInFixedTime(HashStateFire, _profile != null ? _profile.FireTransitionDuration : 0f, 0, 0f);
             }
 
             _wasStunned = isStunned;

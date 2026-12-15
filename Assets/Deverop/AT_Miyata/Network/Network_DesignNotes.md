@@ -20,14 +20,16 @@ LAN でつないだ PC で2人が対戦する機能の仕様・構成・経緯�
 | 3前 | 前準備：Entry → GameScene の流れのままオンラインにする（ロビーからの遷移をやめる）。下の「Entry → GameScene でのオンライン」 | 完了（2026-12-07、Unity で確認済み） |
 | 3 | CPU（サーバーが計算して位置を送る）、ギミック（爆弾）をそろえる。当たりは「担当の機械が効果をかける」形に変更 | 完了（2026-12-07、Unity で確認済み。順位の表示の人数を直した後も確認）。下の「段階3の設計」「段階3の実装」 |
 | 4 | トラッキング入力での確認 | 未着手 |
+| 追加 | 1v1モード（CPUなし。プレゼン用） | 完了（2026-12-12、Unity で確認済み）。下の「1v1モード」 |
+| 追加 | シングル／マルチの切り替え | 実装済み（2026-12-12、コンパイルのみ。Unity ではまだ）。下の「シングル／マルチの切り替え」 |
 
 ## 構成（`AT_Miyata/Network/`）
 ```
 Scripts/
   NetworkSession.cs          接続と通信の窓口（シーンをまたいで残る。static Current）。NetworkManager・UnityTransport は実行時に作る
-  NetworkConnector.cs        Entry のシーンで自動で接続する（NetworkConnector プレハブ）。サーバーになる機械ならサーバーを始めて NetworkLobby へ
-  NetworkCommandLine.cs      起動オプション -server / -connect <IP> / -port <番号> / -discoveryPort <番号> を読む
-  NetworkLaunchSettings.cs   起動オプション → 設定ファイル（exe の横の network.txt）→ Inspector の順で、サーバーかどうか・接続先・ポートを決める
+  NetworkConnector.cs        Entry のシーンで自動で接続する（NetworkConnector プレハブ）。サーバーになる機械ならサーバーを始めて NetworkLobby へ。シングル／マルチの切り替え（M キー）
+  NetworkCommandLine.cs      起動オプション -server / -connect <IP> / -port <番号> / -discoveryPort <番号> / -opponentWait <秒> / -noCpu / -single を読む
+  NetworkLaunchSettings.cs   起動オプション → 設定ファイル（exe の横の network.txt）→ Inspector の順で、サーバーかどうか・接続先・ポート・相手を待つ秒数・CPUなし（1v1）・シングル／マルチを決める
   NetworkDiscovery.cs        同じ LAN のサーバーを自動で探す（プレイヤーが問い合わせ、サーバーが返事）
   NetworkServerLauncher.cs   ビルドのサーバー機を、起動した直後（タイトルを待たず）にサーバーとして始める
   NetworkLobby.cs            NetworkLobby のシーン（OnGUI）：サーバーの待ち場所の表示、デバッグ用の手動接続（「ゲームシーンへ」）
@@ -268,9 +270,12 @@ Scenes/
 - **設定ファイル**（`NetworkLaunchSettings`）：exe と同じフォルダの `network.txt`。無ければ初回の起動時にひな形を作る。エディタでは読まない。
   ```
   role = client          # server にするとサーバー機になる（起動オプション -server が要らない）
+  mode = multi           # single にすると、起動したときはシングルプレイ（下の「シングル／マルチの切り替え」）
   server = auto          # IP を書けばそこへつなぐ
   port = 7777
   discoveryPort = 7778
+  opponentWait = 15
+  cpu = on               # off にすると CPU なしの1v1（下の「1v1モード」）
   ```
 - **優先の順**：起動オプション → 設定ファイル → Inspector。
 - **サーバー機**（`NetworkServerLauncher`）：ビルドでは、`-server` か `role = server` なら起動した直後にサーバーを始めて NetworkLobby へ移る（最初のシーンはタイトルなので、Entry の NetworkConnector を待たない）。エディタでは今までどおり Entry の NetworkConnector（Server Tag）。
@@ -309,8 +314,47 @@ Scenes/
 - **遅れて来た人**：GameScene に入ったとき、サーバーが自分の入っていないレースをしていれば（`IsExcludedFromRace`）、Bootstrapper は何もしない＝その回はオフライン（自分の PC の CPU と）。準備完了がぎりぎり間に合わなかったときは、StartGate がゲームシーンを読み直してオフラインにする。接続は残るので、次のレースからまたオンライン。
 - 確認の手順：Multiplayer Play Mode で Player 2 だけ GameScene へ → 15秒後（＋読み直しの数秒）にスタート。グリッドの相手の位置を CPU が走り、全部で8人。Player 3 がその後に GameScene へ入ると、オフライン（自分の CPU と）で走る。Player 2 のレースが終わってから2人で入ると、またオンラインになる。
 
-## 次のセッションへの引き継ぎ（2026-12-07）
-- **ここから読む。** 段階3まで完了し、Unity で問題なく動いた（2026-12-07 ユーザーが確認）。その後「ビルドでの接続先」（自動で探す＋設定ファイル）を実装し、エディタでつながることを確認した（2026-12-07）。続けて「相手が来ないとき」を実装し、Unity で確認した（2026-12-07）。残り：ビルド・複数の PC での確認（PC がそろってから）、段階4。ビルド・複数の PC での確認は、PC がそろってから（「確認の手順（ビルド）」）。コミットはまだ（段階3の前準備からの変更も全部）。
+## 1v1モード（CPUなし、2026-12-12 実装。Unity で確認済み（2026-12-12 ユーザー））
+ユーザーの希望：プレゼン用に、オンラインでプレイヤー2人だけ（CPUなし）で対戦するモード。決めたこと（2026-12-12 ユーザー）：
+- **切り替えはサーバーの設定1か所**：`network.txt` の `cpu = off`、起動オプション `-noCpu`、エディタでは NetworkConnector（サーバーになる機械の Inspector）・NetworkLobby の **No Cpu** にチェック。優先の順はほかの設定と同じ（`NetworkLaunchSettings.GetNoCpu`）。
+- **相手が来ないときはずっと待つ**（Opponent Wait は使わない。空いた枠を走らせる CPU がいないため）。
+作り：
+- サーバーは `MR.Slot` に「CPUなしか」（bool）を足して送る → プレイヤーの PC は Entry の間に知る（`NetworkSession.IsNoCpu`）。PC ごとの設定は要らない（ずれない）。
+- `NetworkRaceBootstrapper.CollectCpus` が CPU なしなら空を返す → どの機械でもシーンの CPU は全部止まり、CPU の代役も作らない。サーバーは P0・P1 の代役だけ（`SetServerSceneReady(0)`）。
+- サーバーは、はじめから2人の形（`AllPlayersMask`）でゲームシーンを読み込む（そろったときに読み直さない）。`UpdateOpponentWait` は何もしない。
+- 注意：前に作った `network.txt` には `cpu` の行が無い（ひな形は無いときだけ作る）。サーバー機の `network.txt` に `cpu = off` を書き足す（無ければ `on` と同じ）。
+確認の手順（エディタ）：
+1. EntryTest の NetworkConnector の No Cpu にチェック（サーバーになるメインのエディタが読む）。Multiplayer Play Mode で再生。
+2. サーバーのログ「サーバーとして起動しました（…CPUなしの1v1…）」、Player 2・3 の左下「Player N として参加しました（CPUなしの1v1）」。
+3. Player 2 だけ GameScene へ → 15秒たっても始まらず待ち続ける。Player 3 が入るとそろってスタート。CPU はどちらの画面にもいない。順位は「1/2」「2/2」。
+4. ゴールで2台とも同じ順位。もう一度レースできる。
+
+## シングル／マルチの切り替え（2026-12-12 実装。コンパイル確認済み、Unity ではまだ）
+ユーザーの希望：シングルプレイ（1人でCPUと走る）とマルチプレイ（オンライン）を切り替えたい。決めたこと（2026-12-12 ユーザー）：
+- **キーと設定ファイルの両方**：起動したときのモードは設定で決め、Entry の間はキーで切り替える。
+- **起動したときはマルチ**（今までと同じ）。
+作り（`NetworkConnector` と `NetworkLaunchSettings` だけ）：
+- Entry の間に **M キー**（NetworkConnector の Play Mode Key。None なら切り替えなし）を押すたびに切り替える。サーバーになる機械では何もしない。
+- シングル：サーバーにつながない（参加していても切る）→ GameScene は今までのオフラインのレース。マルチ：今までどおり自動でつなぐ。
+- モードは static に持つので、ゲームを閉じるまで残る（レースの後に Entry へ戻っても同じ）。エディタで再生し直すと、起動したときのモードに戻る。
+- 起動したときのモード：起動オプション `-single` → `network.txt` の `mode = single / multi` → Inspector の Start In Single Play。前に作った `network.txt` には `mode` の行が無い（無ければマルチ）。
+- 左下の表示：「シングルプレイ（1人でCPUと走ります）［M：マルチにする］」「マルチプレイ：…［M：シングルにする］」。参加中で 1v1 なら「CPUなしの1v1」も出す。
+- 注意：サーバーが 1v1（CPUなし）のときに片方がシングルにすると、もう片方は相手が来るまで待ち続ける（1v1 は相手を待ち続けるため）。そのときは待っている方もシングルにしてやり直す。
+確認の手順（エディタ）：
+1. Multiplayer Play Mode で再生。Player 2 の Entry で M → 左下が「シングルプレイ」になり、Console に「シングルプレイにしました」。サーバーのログに Player の切断。
+2. そのまま GameScene へ → 1人で CPU と走る。レースの後に Entry へ戻っても、シングルのまま。
+3. もう一度 M → 「マルチプレイ：サーバーを探しています…」→「Player N として参加」。2人で GameScene へ入るとオンライン。
+
+## 次のセッションへの引き継ぎ（2026-12-12）
+- **ここから読む。** 2026-12-12 に2つ足した：
+  1. 「1v1モード」（CPUなし。サーバーの設定 `cpu = off` / `-noCpu` / Inspector の No Cpu）。**Unity で確認済み**（2026-12-12 ユーザー）。
+  2. 「シングル／マルチの切り替え」（Entry で M キー、`mode = single / multi` / `-single`）。**コンパイルは通ったが、Unity ではまだ確認していない** → 次は「シングル／マルチの切り替え」の「確認の手順（エディタ）」を試してもらう。
+- コミットはまだ（2026-12-12 の変更：Network の Scripts 7つ・このメモ）。`AT_Miyata/Scenes/EntryTest.unity` の変更は、ユーザーが NetworkConnector の No Cpu にチェックを入れたもの（`_noCpu = 1`。1v1 のテスト用）。CPU ありで試すときは外す。
+- 前に作った `network.txt` には `mode`・`cpu` の行が無い（ひな形は無いときだけ作る）。無ければマルチ・CPU ありになる。本番では、サーバー機に `cpu = off`（1v1 にするなら）を書き足す。
+- 残り：シングル／マルチの Unity での確認、ビルド・複数の PC での確認（PC がそろってから。「確認の手順（ビルド）」）、段階4。
+
+### 前のセッション（2026-12-07）から引き続き
+- 段階3まで完了し、Unity で問題なく動いた（2026-12-07 ユーザーが確認）。「ビルドでの接続先」（自動で探す＋設定ファイル）はエディタでつながることを確認、「相手が来ないとき」は Unity で確認（2026-12-07）。
 - ヒットストップ（川又さんの `HitStopEffect`。timeScale を 0.05 にする）は、オンラインではその PC だけ遅くなるが、今の MainScenes/GameScene には置かれていないので、そのまま（2026-12-07 ユーザー）。置かれたら考える。
 - 試すときの注意：Entry で接続が終わる前に GameScene へ移ると、その PC はオフラインになる（1人で CPU と走る。不具合ではない）。
 - 問題があれば、まずサーバーのログ（止めた物・CPU の数・順位の確定）を見る。

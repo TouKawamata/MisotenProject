@@ -134,7 +134,8 @@ public class CpuJammerBrain
         }
 
         _isCheckingFire = false;
-        if (_wasRingSwap && launcher.Ammo >= _ammoBeforeFire)
+        // 予告の間（IsFirePending）は、まだ弾が減っていないだけなので、撃てなかったことにしない。
+        if (_wasRingSwap && launcher.Ammo >= _ammoBeforeFire && !launcher.IsFirePending)
         {
             _ringSwapBlockedTimer = RingSwapRetryDelay;
             _cooldown = 0f;
