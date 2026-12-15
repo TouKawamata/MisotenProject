@@ -3,9 +3,10 @@ using UnityEngine;
 
 // 足裏・背中のブースト炎エフェクトの見た目と状態優先度をまとめて制御するコンポーネント。
 // BoostPresentation（ブースト中）と StunPresentation（スタン中）の両方から状態を受け取り、
-//   1. スタン中：P_BoostFlame_Foot をスタン用値で表示、FootBoost / Back を非表示
-//   2. ブースト中（非スタン）：P_BoostFlame_Foot を通常値で表示、FootBoost / Back を表示
-//   3. 通常時：P_BoostFlame_Foot を通常値で表示、FootBoost / Back を非表示
+//   1. 非表示（SetHidden。スタート演出で床に立っている間など）：すべての炎を非表示
+//   2. スタン中：P_BoostFlame_Foot をスタン用値で表示、FootBoost / Back を非表示
+//   3. ブースト中（非スタン）：P_BoostFlame_Foot を通常値で表示、FootBoost / Back を表示
+//   4. 通常時：P_BoostFlame_Foot を通常値で表示、FootBoost / Back を非表示
 // の優先順で一括反映する（スタン解除時にまだブースト中なら自動でブースト見た目に復帰する）。
 public class BoostFlameView : MonoBehaviour
 {
@@ -20,7 +21,8 @@ public class BoostFlameView : MonoBehaviour
         Uninitialized,
         Normal,
         Boosting,
-        Stunned
+        Stunned,
+        Hidden
     }
 
     [Header("通常・スタン中も出し続ける足裏の炎 (P_BoostFlame_Foot)")]
@@ -42,6 +44,7 @@ public class BoostFlameView : MonoBehaviour
     private bool _isInitialized;
     private bool _isBoosting;
     private bool _isStunned;
+    private bool _isHidden;
     private EVisualState _currentVisualState = EVisualState.Uninitialized;
 
     private void Awake()
@@ -73,6 +76,14 @@ public class BoostFlameView : MonoBehaviour
         ApplyState();
     }
 
+    // すべての炎を消す／元に戻す。消している間に変わったブースト・スタンの状態は、戻したときに反映する。
+    public void SetHidden(bool isHidden)
+    {
+        EnsureInitialized();
+        _isHidden = isHidden;
+        ApplyState();
+    }
+
     private void EnsureInitialized()
     {
         if (_isInitialized)
@@ -94,9 +105,11 @@ public class BoostFlameView : MonoBehaviour
 
     private void ApplyState(bool force = false)
     {
-        EVisualState nextState = _isStunned
-            ? EVisualState.Stunned
-            : (_isBoosting ? EVisualState.Boosting : EVisualState.Normal);
+        EVisualState nextState = _isHidden
+            ? EVisualState.Hidden
+            : _isStunned
+                ? EVisualState.Stunned
+                : (_isBoosting ? EVisualState.Boosting : EVisualState.Normal);
 
         if (!force && nextState == _currentVisualState)
         {
@@ -108,7 +121,7 @@ public class BoostFlameView : MonoBehaviour
         bool showBoostExtras = nextState == EVisualState.Boosting;
         bool useStunFootValues = nextState == EVisualState.Stunned;
 
-        SetGroupsVisible(_footGroups, true, clearOnHide: false);
+        SetGroupsVisible(_footGroups, nextState != EVisualState.Hidden, clearOnHide: true);
         if (_footModifiers != null)
         {
             for (int i = 0; i < _footModifiers.Length; i++)
