@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -9,9 +10,13 @@ public class EnterKeySceneLoader : MonoBehaviour
     [Tooltip("Enterで読み込むシーンの名前（SceneNamesの値）。Build ProfilesのScene Listに入っている必要がある")]
     [SerializeField] private string _nextSceneName = SceneNames.Title;
 
+    [Tooltip("決定音を鳴らしてから次のシーンを読み込むまでの秒数（ポーズ中でも進む実時間）。0ならすぐ読み込む")]
+    [Min(0f)]
+    [SerializeField] private float _loadDelay = 0.3f;
+
     private bool _isLoading;
 
-    // 次のシーンを読み込む直前（決定音などの演出用）。読み込めなかったときは出ない。
+    // 決定したとき（決定音などの演出用）。このあと_loadDelay秒待ってから読み込む。読み込めないシーンのときは出ない。
     public event System.Action Loading;
 
     public string NextSceneName => _nextSceneName;
@@ -50,6 +55,17 @@ public class EnterKeySceneLoader : MonoBehaviour
         // ポーズ・ヒットストップでtimeScaleが下がったまま抜けても、次のシーンが止まったままにならないようにする。
         Time.timeScale = 1f;
         Loading?.Invoke();
+        StartCoroutine(LoadAfterDelay());
+    }
+
+    // 決定音が聞こえてから画面が切り替わるよう、少し待ってから読み込む。
+    private IEnumerator LoadAfterDelay()
+    {
+        if (_loadDelay > 0f)
+        {
+            yield return new WaitForSecondsRealtime(_loadDelay);
+        }
+
         SceneManager.LoadScene(_nextSceneName);
     }
 }
