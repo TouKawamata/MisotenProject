@@ -180,7 +180,7 @@ MonoBehaviour:
     EndDuration: 0.24
     FadeDuration: 0.2
   _numberSlide:
-    IsEnabled: 1
+    IsEnabled: 0
     Distance: 900
     InDuration: 0.25
     OutDuration: 0.24
