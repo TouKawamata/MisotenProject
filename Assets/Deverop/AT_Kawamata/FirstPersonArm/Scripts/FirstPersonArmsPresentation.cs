@@ -1,18 +1,19 @@
 using UnityEngine;
 
-// 1人称の腕の演出の窓口。PlayerプレハブのMain Cameraの子（FirstPersonArms.prefab）に付け、レーサーの状態を見て腕と溜め弾を動かす。
-// ・アタック（左腕）：妨害弾の構えの間、溜めのモーションを発射の進み（JammerLauncher.FireProgress）に合わせて再生し、溜め弾を育てる。
-//   弾が出たら突き出しの残りを再生して引っ込める。スタンなどで発射をやめたら、そのまま引っ込める
+// 1人称の腕の演出の窓口。PlayerプレハブのMain Cameraの子（FirstPersonArms.prefab）に付け、レーサーの状態を見て腕を動かす。
+// ・アタック（左腕）：妨害弾の構えの間に、クリップの突き出しの部分だけを発射の進み（JammerLauncher.FireProgress）に合わせて再生する。
+//   突き出し切った瞬間に、手の少し前（Muzzle Position）から本弾が出る。少し止めてから引っ込める。スタンなどで発射をやめたら、そのまま引っ込める
 // ・シールド（右腕）：張っている間は構えたポーズで止め、消えたら逆再生して引っ込める
 // ブースト中は視野角が広がり、そのままだと腕が細く映って肩の切り口まで見えるので、腕を縦横に広げて、いつも同じ見え方にする。
+// アタックの腕は、視野角の狭いカメラ（Maya）で決めた見え方に合わせるため、同じ仕組みでその視野角（Attack Field Of View）の見え方にする。
 // 腕はPlayerプレハブのカメラの子にだけあり、CPU・通信相手の代役（RemoteRacer）には無いので、画面に映るのは自分の腕だけ。
 public class FirstPersonArmsPresentation : MonoBehaviour
 {
     private enum EAttackState
     {
         Idle,
-        Charging,
-        Releasing,
+        Thrusting,
+        Extended,
         Retracting
     }
 
@@ -25,19 +26,26 @@ public class FirstPersonArmsPresentation : MonoBehaviour
     [Header("アタック")]
     [SerializeField] private FirstPersonArm _attackArm;
 
-    [SerializeField] private JammerChargeView _charge;
+    [Tooltip("アタックの腕の親。縦横の大きさを変えて、下の視野角の見え方にする")]
+    [SerializeField] private Transform _attackView;
 
-    [Tooltip("アタックのクリップで、弾を放つ時刻（秒）。溜めが終わって前に突き出す途中にする")]
+    [Tooltip("アタックの腕だけ、この視野角（縦。度）のカメラで見た形に映す。小さいほど遠近感が弱くなる。34.3はMayaの標準のカメラ")]
+    [Range(1f, 179f)]
+    [SerializeField] private float _attackFieldOfView = 34.3f;
+
+    [Tooltip("アタックのクリップで、突き出し始める時刻（秒）。ここより前（溜め）は再生しない。クリップの最後が、弾を放つ瞬間になる。元の速さで再生するには、ここから最後までの長さを、PlayerのJammer LauncherのFire Delay Overrideと同じにする")]
     [Min(0f)]
-    [SerializeField] private float _releaseTime = 0.83f;
+    [SerializeField] private float _thrustStartTime = 0.7917f;
 
-    [Tooltip("突き出し切ってから、引っ込め始めるまでの秒数")]
+    [Tooltip("弾を出す位置。Muzzle Positionに合わせて動かす")]
+    [SerializeField] private Transform _muzzle;
+
+    [Tooltip("弾を出す位置（カメラから見た右・上・前。m）。手の少し前にする。弾の半径（約1m）の分も離さないと、手に重なる")]
+    [SerializeField] private Vector3 _muzzlePosition = new Vector3(-1.4f, -0.35f, 2.6f);
+
+    [Tooltip("弾を放ってから、引っ込め始めるまでの秒数")]
     [Min(0f)]
-    [SerializeField] private float _extendedDuration = 0.05f;
-
-    [Tooltip("溜め始めに、腕を画面の外から出す秒数")]
-    [Min(0.01f)]
-    [SerializeField] private float _appearDuration = 0.12f;
+    [SerializeField] private float _extendedDuration = 0.2f;
 
     [Tooltip("腕を引っ込める秒数")]
     [Min(0.01f)]
@@ -71,9 +79,9 @@ public class FirstPersonArmsPresentation : MonoBehaviour
 
     private void Awake()
     {
-        if (_racer == null || _attackArm == null || _guardArm == null || _charge == null)
+        if (_racer == null || _attackArm == null || _guardArm == null || _attackView == null || _muzzle == null)
         {
-            Debug.LogError("FirstPersonArmsPresentation: Racer / Attack Arm / Guard Arm / Charge が未設定です", this);
+            Debug.LogError("FirstPersonArmsPresentation: Racer / Attack Arm / Guard Arm / Attack View / Muzzle が未設定です", this);
             enabled = false;
             return;
         }
@@ -83,6 +91,7 @@ public class FirstPersonArmsPresentation : MonoBehaviour
         if (_launcher != null)
         {
             _launcher.Fired += OnFired;
+            _launcher.Muzzle = _muzzle;
         }
 
         _flightController = _racer.FlightController;
@@ -117,47 +126,49 @@ public class FirstPersonArmsPresentation : MonoBehaviour
         }
 
         ApplyFieldOfView();
+        UpdateMuzzle(Time.deltaTime);
         UpdateAttack(Time.deltaTime);
         UpdateGuard(Time.deltaTime);
     }
 
     private void ApplyFieldOfView()
     {
-        if (_camera == null)
-        {
-            return;
-        }
+        float referenceTangent = Mathf.Tan(_referenceFieldOfView * 0.5f * Mathf.Deg2Rad);
+        float attackScale = referenceTangent / Mathf.Tan(_attackFieldOfView * 0.5f * Mathf.Deg2Rad);
+        _attackView.localScale = new Vector3(attackScale, attackScale, 1f);
 
-        float scale = Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(_referenceFieldOfView * 0.5f * Mathf.Deg2Rad);
-        transform.localScale = new Vector3(scale, scale, 1f);
+        if (_camera != null)
+        {
+            float scale = Mathf.Tan(_camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / referenceTangent;
+            transform.localScale = new Vector3(scale, scale, 1f);
+        }
+    }
+
+    // 弾は次のフレームの、機体とカメラが進む前に作られる。そのままだと進んだ分だけ手前（手の中やカメラの中）に出るので、その分を先に足しておく。
+    private void UpdateMuzzle(float deltaTime)
+    {
+        _muzzle.localPosition = _muzzlePosition + transform.InverseTransformVector(_racer.Velocity * deltaTime);
     }
 
     private void UpdateAttack(float deltaTime)
     {
         if (_launcher != null && _launcher.IsFirePending)
         {
-            if (_attackState != EAttackState.Charging)
-            {
-                BeginCharge();
-            }
-
-            float progress = _launcher.FireProgress;
-            _attackTime = progress * _releaseTime;
-            _attackLowered = Mathf.MoveTowards(_attackLowered, 0f, deltaTime / _appearDuration);
-            _attackArm.Show(_attackTime, _attackLowered);
-            _charge.UpdateCharge(progress, _launcher.ProjectileScale, deltaTime);
+            _attackState = EAttackState.Thrusting;
+            _attackTime = Mathf.Lerp(_thrustStartTime, _attackArm.ClipLength, _launcher.FireProgress);
+            _attackLowered = 0f;
+            _attackArm.Show(_attackTime, 0f);
             return;
         }
 
         switch (_attackState)
         {
             // 弾を出さずに構えが終わった（スタンした・標的がいなくなった）。
-            case EAttackState.Charging:
-                EndCharge();
+            case EAttackState.Thrusting:
                 _attackState = EAttackState.Retracting;
                 break;
 
-            case EAttackState.Releasing:
+            case EAttackState.Extended:
                 _attackTime += deltaTime;
                 _attackArm.Show(_attackTime, 0f);
                 if (_attackTime >= _attackArm.ClipLength + _extendedDuration)
@@ -181,29 +192,12 @@ public class FirstPersonArmsPresentation : MonoBehaviour
         }
     }
 
-    private void BeginCharge()
-    {
-        _attackState = EAttackState.Charging;
-        _charge.Show();
-        _launcher.Muzzle = _charge.transform;
-    }
-
-    private void EndCharge()
-    {
-        _charge.Hide();
-        if (_launcher != null)
-        {
-            _launcher.Muzzle = null;
-        }
-    }
-
-    // 弾が出た瞬間。溜め弾と同じ位置・大きさで本弾が出ているので、溜め弾を消して入れ替える。
+    // 弾が出た瞬間。突き出し切ったポーズにして、少しの間止める。
     private void OnFired(JammerTypeProfile type)
     {
-        EndCharge();
-        _attackTime = _releaseTime;
+        _attackTime = _attackArm.ClipLength;
         _attackLowered = 0f;
-        _attackState = EAttackState.Releasing;
+        _attackState = EAttackState.Extended;
     }
 
     private void UpdateGuard(float deltaTime)
@@ -244,7 +238,6 @@ public class FirstPersonArmsPresentation : MonoBehaviour
 
     private void HideAll()
     {
-        EndCharge();
         _attackArm.Hide();
         _attackLowered = 1f;
         _attackState = EAttackState.Idle;

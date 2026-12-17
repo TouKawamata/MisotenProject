@@ -1,8 +1,7 @@
 using UnityEngine;
 
 // 1人称の腕1本。クリップの時刻・下げ具合を受け取って、ポーズと位置を決める（いつ出すかはFirstPersonArmsPresentationが決める）。
-// このTransformを肩の位置に置き、腕のモデルはその子にする（持ち上げの回転が肩を支点にかかるように）。
-// 溜めの手はそのままだと画面の外なので、Raisedの設定の分だけ肩から持ち上げて見せ、突き出しに合わせて元へ戻す。
+// このTransformを肩の位置に置き、腕のモデルはその子にする（回転が肩を支点にかかるように）。
 public class FirstPersonArm : MonoBehaviour
 {
     [SerializeField] private Animator _animator;
@@ -16,23 +15,11 @@ public class FirstPersonArm : MonoBehaviour
     [Tooltip("肩の位置")]
     [SerializeField] private Vector3 _shoulderPosition;
 
+    [Tooltip("肩を支点にした腕の回転（度。Xのマイナスで上、Yのプラスで右）")]
+    [SerializeField] private Vector3 _shoulderRotation;
+
     [Tooltip("引っ込めたときの、肩の位置からのズレ。画面の外に出る値にする")]
     [SerializeField] private Vector3 _loweredOffset = new Vector3(0f, -1f, -0.3f);
-
-    [Header("持ち上げ")]
-    [Tooltip("持ち上げている間の、肩の位置からのズレ")]
-    [SerializeField] private Vector3 _raisedOffset;
-
-    [Tooltip("持ち上げている間の、肩を支点にした回転（度。Xのマイナスで上、Yのプラスで右）")]
-    [SerializeField] private Vector3 _raisedRotation;
-
-    [Tooltip("クリップのこの時刻（秒）まで持ち上げておく")]
-    [Min(0f)]
-    [SerializeField] private float _raisedUntil;
-
-    [Tooltip("クリップのこの時刻（秒）までに元へ戻す")]
-    [Min(0f)]
-    [SerializeField] private float _raisedEnd;
 
     private ArmClipPlayer _player;
 
@@ -63,14 +50,9 @@ public class FirstPersonArm : MonoBehaviour
             return;
         }
 
-        float time = Mathf.Clamp(clipTime, 0f, ClipLength);
-        float raised = _raisedEnd > _raisedUntil
-            ? 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(_raisedUntil, _raisedEnd, time))
-            : 0f;
-
-        transform.localPosition = _shoulderPosition + _raisedOffset * raised + _loweredOffset * (lowered * lowered);
-        transform.localRotation = Quaternion.Euler(_raisedRotation * raised);
-        _player.Sample(time);
+        transform.localPosition = _shoulderPosition + _loweredOffset * (lowered * lowered);
+        transform.localRotation = Quaternion.Euler(_shoulderRotation);
+        _player.Sample(Mathf.Clamp(clipTime, 0f, ClipLength));
         _renderer.enabled = true;
     }
 

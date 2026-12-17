@@ -7,9 +7,9 @@ using UnityEngine.Rendering;
 // 何度押しても、すでにあるものは作り直さず、足りない分だけ作る（Inspectorで調整した値は上書きしない）。
 // ・レイヤー PlayerBody（11）
 // ・腕のFBX（Attack_arm・Guard_arm）：マテリアル shiro を、体と同じものに割り当てる
-// ・FirstPersonArm/Prefab/FirstPersonArms.prefab：腕2本と溜め弾
+// ・FirstPersonArm/Prefab/FirstPersonArms.prefab：腕2本と、弾を出す位置
 // ・Player.prefab：Main Cameraの子に腕を置く。体をPlayerBodyレイヤーにし、Main Cameraから消す部品を付ける。
-//   妨害弾の発射台のWarning Durationを、腕の溜めの長さにする（0のときだけ）
+//   妨害弾の発射台のFire Delay Overrideを、腕の突き出しの長さにする（0のときだけ）
 public static class FirstPersonArmSetupMenu
 {
     private const string RootFolder = "Assets/Deverop/AT_Kawamata/FirstPersonArm";
@@ -20,20 +20,21 @@ public static class FirstPersonArmSetupMenu
     private const string GuardModelPath = "Assets/TeamResources/Art/Animation/Guard_arm.fbx";
     private const string ArmMaterialName = "shiro";
     private const string ArmMaterialPath = "Assets/TeamResources/Art/Materials/shiro.mat";
-    private const string ChargeEffectPath = "Assets/Deverop/AT_Kawamata/Effect/jammerEffect.prefab";
-    private const string HandBoneName = "finger_L2_0_jnt";
     private const int BodyLayer = 11;
 
-    // アタックのクリップで、前に突き出しながら弾を放つ時刻（秒）。
-    private const float ReleaseTime = 0.83f;
+    // アタックのクリップの、突き出しの長さ（秒。19～21コマ目）。撃つ操作をしてから弾が出るまでの時間にする。
+    private const float ThrustDuration = 0.0833f;
 
     // 腕のモデルでの肩の位置。腕のモデルは、ここが支点になるようにずらして置く。
     private static readonly Vector3 LeftShoulderInModel = new Vector3(-0.25f, 3.7f, -0.1f);
     private static readonly Vector3 RightShoulderInModel = new Vector3(0.25f, 3.7f, -0.1f);
 
-    // カメラから見た肩の位置（カメラを腕のモデルの頭の位置に置き、見え方を合わせて少し上下にずらした値）。
-    private static readonly Vector3 LeftShoulderInCamera = new Vector3(-0.25f, -0.33f, 0.01f);
-    private static readonly Vector3 RightShoulderInCamera = new Vector3(0.25f, -0.18f, 0.01f);
+    // カメラから見た肩の位置・回転。左はMayaの標準のカメラでの見え方（FirstPersonArmsPresentationのAttack Field Of View）に合わせた値。
+    // 右はガードの前腕が画面と平行になる値。
+    private static readonly Vector3 LeftShoulderInCamera = new Vector3(-0.315f, -0.206f, 0.261f);
+    private static readonly Vector3 LeftShoulderRotation = new Vector3(4.72f, -9.53f, -0.41f);
+    private static readonly Vector3 RightShoulderInCamera = new Vector3(0.47f, -0.11f, 0.03f);
+    private static readonly Vector3 RightShoulderRotation = new Vector3(0f, -24.6f, -8f);
 
     [MenuItem("Tools/FirstPersonArm/セットアップ")]
     public static void Setup()
@@ -111,44 +112,24 @@ public static class FirstPersonArmSetupMenu
         GameObject root = new GameObject("FirstPersonArms");
         try
         {
-            FirstPersonArm attackArm = CreateArm(root.transform, "AttackArm", AttackModelPath, LeftShoulderInModel, LeftShoulderInCamera);
-            FirstPersonArm guardArm = CreateArm(root.transform, "GuardArm", GuardModelPath, RightShoulderInModel, RightShoulderInCamera);
+            Transform attackView = new GameObject("AttackView").transform;
+            attackView.SetParent(root.transform, false);
+            FirstPersonArm attackArm = CreateArm(attackView, "AttackArm", AttackModelPath, LeftShoulderInModel, LeftShoulderInCamera, LeftShoulderRotation);
+            FirstPersonArm guardArm = CreateArm(root.transform, "GuardArm", GuardModelPath, RightShoulderInModel, RightShoulderInCamera, RightShoulderRotation);
             if (attackArm == null || guardArm == null)
             {
                 return null;
             }
 
-            // 溜めの手は画面の外なので、肩から持ち上げて見せ、突き出しに合わせて戻す。
-            Edit(attackArm, serialized =>
-            {
-                serialized.FindProperty("_raisedOffset").vector3Value = new Vector3(0f, 0f, 0.1f);
-                serialized.FindProperty("_raisedRotation").vector3Value = new Vector3(-45f, 45f, 0f);
-                serialized.FindProperty("_raisedUntil").floatValue = 0.79f;
-                serialized.FindProperty("_raisedEnd").floatValue = 0.875f;
-            });
-
-            Transform hand = attackArm.GetComponentsInChildren<Transform>(true).FirstOrDefault(bone => bone.name == HandBoneName);
-            GameObject chargeEffect = AssetDatabase.LoadAssetAtPath<GameObject>(ChargeEffectPath);
-            if (hand == null || chargeEffect == null)
-            {
-                Debug.LogError($"FirstPersonArmSetupMenu: 手の骨 {HandBoneName} か {ChargeEffectPath} が見つかりません");
-                return null;
-            }
-
-            JammerChargeView charge = new GameObject("Charge").AddComponent<JammerChargeView>();
-            charge.transform.SetParent(root.transform, false);
-            Edit(charge, serialized =>
-            {
-                serialized.FindProperty("_effectPrefab").objectReferenceValue = chargeEffect;
-                serialized.FindProperty("_anchor").objectReferenceValue = hand;
-            });
+            Transform muzzle = new GameObject("Muzzle").transform;
+            muzzle.SetParent(root.transform, false);
 
             Edit(root.AddComponent<FirstPersonArmsPresentation>(), serialized =>
             {
                 serialized.FindProperty("_attackArm").objectReferenceValue = attackArm;
                 serialized.FindProperty("_guardArm").objectReferenceValue = guardArm;
-                serialized.FindProperty("_charge").objectReferenceValue = charge;
-                serialized.FindProperty("_releaseTime").floatValue = ReleaseTime;
+                serialized.FindProperty("_attackView").objectReferenceValue = attackView;
+                serialized.FindProperty("_muzzle").objectReferenceValue = muzzle;
             });
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, ArmsPrefabPath);
@@ -161,7 +142,7 @@ public static class FirstPersonArmSetupMenu
         }
     }
 
-    private static FirstPersonArm CreateArm(Transform parent, string name, string modelPath, Vector3 shoulderInModel, Vector3 shoulderInCamera)
+    private static FirstPersonArm CreateArm(Transform parent, string name, string modelPath, Vector3 shoulderInModel, Vector3 shoulderInCamera, Vector3 shoulderRotation)
     {
         GameObject modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
         AnimationClip clip = AssetDatabase.LoadAllAssetsAtPath(modelPath).OfType<AnimationClip>().FirstOrDefault(asset => !asset.name.StartsWith("__preview__"));
@@ -192,6 +173,7 @@ public static class FirstPersonArmSetupMenu
             serialized.FindProperty("_clip").objectReferenceValue = clip;
             serialized.FindProperty("_renderer").objectReferenceValue = renderer;
             serialized.FindProperty("_shoulderPosition").vector3Value = shoulderInCamera;
+            serialized.FindProperty("_shoulderRotation").vector3Value = shoulderRotation;
         });
 
         return arm;
@@ -233,10 +215,10 @@ public static class FirstPersonArmSetupMenu
 
             Edit(launcher, serialized =>
             {
-                SerializedProperty warningDuration = serialized.FindProperty("_warningDuration");
-                if (warningDuration.floatValue <= 0f)
+                SerializedProperty fireDelay = serialized.FindProperty("_fireDelayOverride");
+                if (fireDelay.floatValue <= 0f)
                 {
-                    warningDuration.floatValue = ReleaseTime;
+                    fireDelay.floatValue = ThrustDuration;
                 }
             });
 
