@@ -75,5 +75,5 @@ MonoBehaviour:
     LookAt: {x: 0.1, y: 3.22, z: 1.2}
     FieldOfView: 42
     Roll: -8
-    Shake: 0.6
+    Shake: 0.2
   _endHoldSeconds: 1
