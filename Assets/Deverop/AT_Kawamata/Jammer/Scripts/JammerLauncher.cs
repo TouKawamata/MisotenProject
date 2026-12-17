@@ -323,6 +323,18 @@ public class JammerLauncher : MonoBehaviour
         return nearest;
     }
 
+    // 今撃ったときに狙うレーサー（FindRacerTargetと同じ）。いなければnull。HUDの照準が読む。
+    public static IReadOnlyRacerData PeekRacerTarget(IReadOnlyRacerData owner, IReadOnlyList<IReadOnlyRacerData> racers)
+    {
+        return FindRacerTarget(owner, racers);
+    }
+
+    // 今撃ったときに狙うリング（FindRingTargetと同じ）。いなければnull。HUDの照準が読む。
+    public static IJammerTarget PeekRingTarget(Transform ownerTransform, ICourseGuide ownerGuide)
+    {
+        return FindRingTarget(ownerTransform, ownerGuide);
+    }
+
     private void Log(string message)
     {
         if (_showDebugLogs)
