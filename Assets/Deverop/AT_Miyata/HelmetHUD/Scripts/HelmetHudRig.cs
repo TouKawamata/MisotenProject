@@ -89,6 +89,12 @@ public class HelmetHudRig : MonoBehaviour, IHelmetHudSaveRestorable
     /// <summary>HUD 専用カメラ</summary>
     public Camera HudCamera => _hudCamera;
 
+    /// <summary>RT を画面に重ねているマテリアル（つないでいないときは null）。HUD 全体の加工（起動アニメなど）の値を入れる</summary>
+    public Material CompositeMaterial => _attached ? _compositeMaterial : null;
+
+    /// <summary>HUD 専用カメラで描く Canvas</summary>
+    public IReadOnlyList<Canvas> Targets => _targets;
+
     private void Reset()
     {
         _compositeShader = Shader.Find("HelmetHud/Composite");

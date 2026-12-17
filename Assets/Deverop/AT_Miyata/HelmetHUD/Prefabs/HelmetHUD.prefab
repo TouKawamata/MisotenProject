@@ -142,7 +142,7 @@ GameObject:
   m_Component:
   - component: {fileID: 120659567141191131}
   - component: {fileID: 892327625275454772}
-  m_Layer: 31
+  m_Layer: 5
   m_Name: HudTargets
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -183,13 +183,16 @@ MonoBehaviour:
   _raceManager: {fileID: 0}
   _camera: {fileID: 0}
   _font: {fileID: 0}
+  _aimHeight: 2
   _maxDistance: 150
   _fadeStartDistance: 120
   _nearDistance: 20
   _farScale: 0.6
   _edgePadding: 80
   _lockOn:
-    Size: 72
+    WorldSize: 3.5
+    MinSize: 48
+    MaxSize: 320
     Color: {r: 1, g: 0.62, b: 0.1, a: 1}
     FiringColor: {r: 1, g: 0.2, b: 0.15, a: 1}
     CornerThickness: 3
@@ -453,6 +456,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8838372988771501002}
   - component: {fileID: 5760574230758222512}
+  - component: {fileID: 3321507433983261822}
   m_Layer: 0
   m_Name: HelmetHUD
   m_TagString: Untagged
@@ -503,6 +507,54 @@ MonoBehaviour:
   _compositeShader: {fileID: 4800000, guid: 0c66136181f34ae6b8542127510e93d6, type: 3}
   _sortingOrder: 0
   _tint: {r: 1, g: 1, b: 1, a: 1}
+--- !u!114 &3321507433983261822
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8816977737277502719}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 71c49f75998fa624bb7bd062d6aa8109, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HelmetHudBoot
+  _gameplayCamera: {fileID: 0}
+  _startDelay: 0.05
+  _noIntroDelay: 0.3
+  _lineGrowDuration: 0.12
+  _openDuration: 0.22
+  _lineFadeDuration: 0.3
+  _lineBrightness: 2.5
+  _lineThickness: 3
+  _lineColor: {r: 0.6, g: 0.95, b: 1, a: 1}
+  _flickerDuration: 0.8
+  _flickerRate: 24
+  _flickerMinAlpha: 0.15
+  _glitchDuration: 0.6
+  _glitchStrength: 1
+  _scanlineDuration: 1
+  _scanlineStrength: 0.35
+  _ringStart: 0.2
+  _ringInterval: 0.08
+  _ringDuration: 0.45
+  _ringStartScale: 1.3
+  _ringSpinBoost: 240
+  _faceDuration: 0.3
+  _gaugeStart: 0.6
+  _gaugeDuration: 0.5
+  _showText: 1
+  _text: SYSTEM ONLINE
+  _font: {fileID: 0}
+  _fontSize: 30
+  _characterSpacing: 20
+  _textColor: {r: 0.6, g: 0.95, b: 1, a: 1}
+  _textPosition: {x: 0, y: -240}
+  _textStart: 0.35
+  _charInterval: 0.035
+  _scrambleDuration: 0.12
+  _textHold: 0.7
+  _textFadeDuration: 0.3
 --- !u!1001 &52681492212267819
 PrefabInstance:
   m_ObjectHideFlags: 0

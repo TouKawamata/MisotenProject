@@ -12,7 +12,6 @@ GameObject:
   - component: {fileID: 634557859783389538}
   - component: {fileID: 4969540407315596335}
   - component: {fileID: 5292454164840313448}
-  - component: {fileID: 5407631743603670873}
   m_Layer: 5
   m_Name: UnderlineUI
   m_TagString: Untagged
@@ -89,16 +88,3 @@ CanvasGroup:
   m_Interactable: 1
   m_BlocksRaycasts: 1
   m_IgnoreParentGroups: 0
---- !u!114 &5407631743603670873
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1004673181946943191}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: b07fda3a828a2204da9b27d4b7bdebf2, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ShowAfterRaceStart
-  _raceManager: {fileID: 0}
