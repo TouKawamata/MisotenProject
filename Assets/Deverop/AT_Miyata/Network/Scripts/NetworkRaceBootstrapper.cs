@@ -30,6 +30,7 @@ using UnityEngine.SceneManagement;
 //   ・ブーストの体当たり：ほかの機械で決まった当たりが届いたら、担当のレーサーのReceiveBoostHitを呼ぶ（シールド・無敵などは今のコードが判断する）。
 //   ・妨害弾：NetworkRemoteJammerに任せる。爆弾：NetworkBombSyncに任せる。
 //   ・シールドで防いだ：ほかの機械で、そのレーサーの代役のシールドが砕ける演出を出すよう知らせる。
+//   ・妨害弾を撃ち始めた：ほかの機械で、そのレーサーの代役の体の攻撃モーションを再生するよう知らせる。
 [DefaultExecutionOrder(-6000)]
 public class NetworkRaceBootstrapper : MonoBehaviour
 {
@@ -80,6 +81,9 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
     // シールドの受け口（外すため）。
     private readonly List<(RacerManagerBase Racer, Action Handler)> _shieldHandlers = new List<(RacerManagerBase, Action)>();
+
+    // 妨害弾を撃ち始めた受け口（外すため）。
+    private readonly List<(JammerLauncher Launcher, Action Handler)> _fireHandlers = new List<(JammerLauncher, Action)>();
 
     // サーバー：状態を送るCPU（番号とレーサー）。送るときの入れ物は使い回す。
     private readonly List<int> _cpuIds = new List<int>();
@@ -380,9 +384,17 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         foreach (KeyValuePair<int, RacerManagerBase> pair in _table.Owned)
         {
             int racerId = pair.Key;
-            Action handler = () => OnOwnedShieldBlocked(racerId);
+            Action handler = () => SendRacerEvent(racerId, ENetworkRacerEvent.ShieldBlocked);
             pair.Value.ShieldBlocked += handler;
             _shieldHandlers.Add((pair.Value, handler));
+
+            JammerLauncher launcher = pair.Value.JammerLauncher;
+            if (launcher != null)
+            {
+                Action fireHandler = () => SendRacerEvent(racerId, ENetworkRacerEvent.JammerFireStarted);
+                launcher.FireStarted += fireHandler;
+                _fireHandlers.Add((launcher, fireHandler));
+            }
         }
 
         _remoteJammer = new NetworkRemoteJammer(_session, _raceManager, _table, _jammerProfile, Log);
@@ -414,6 +426,16 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         }
 
         _shieldHandlers.Clear();
+
+        foreach ((JammerLauncher launcher, Action handler) in _fireHandlers)
+        {
+            if (launcher != null)
+            {
+                launcher.FireStarted -= handler;
+            }
+        }
+
+        _fireHandlers.Clear();
 
         // NetworkSessionはシーンをまたいで残るので、必ず外す。
         if (_session != null)
@@ -677,17 +699,23 @@ public class NetworkRaceBootstrapper : MonoBehaviour
             return;
         }
 
-        if (racerEvent == ENetworkRacerEvent.ShieldBlocked)
+        switch (racerEvent)
         {
-            proxy.PlayShieldBlocked();
+            case ENetworkRacerEvent.ShieldBlocked:
+                proxy.PlayShieldBlocked();
+                break;
+
+            case ENetworkRacerEvent.JammerFireStarted:
+                proxy.PlayJammerFire();
+                break;
         }
     }
 
-    private void OnOwnedShieldBlocked(int racerId)
+    private void SendRacerEvent(int racerId, ENetworkRacerEvent racerEvent)
     {
         if (NetworkSession.Current == _session)
         {
-            _session.SendRacerEvent(racerId, ENetworkRacerEvent.ShieldBlocked);
+            _session.SendRacerEvent(racerId, racerEvent);
         }
     }
 
