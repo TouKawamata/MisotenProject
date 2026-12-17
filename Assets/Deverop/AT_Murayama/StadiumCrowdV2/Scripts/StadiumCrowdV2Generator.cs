@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using AT_Murayama.PlayerAnimation;
 using UnityEngine;
 using UnityEngine.Rendering;
 #if UNITY_EDITOR
@@ -305,6 +306,8 @@ namespace AT_Murayama.StadiumCrowdV2
         [SerializeField] private TargetTrackingMode _trackingMode = TargetTrackingMode.SkyDiveSimulation;
         [SerializeField] private Transform _lookAtTarget;
         [SerializeField] private bool _autoFindPlayerAtRuntime = true;
+        [Tooltip("ON：追従ターゲット配下の RacerAnimationController が動かすキャラクターモデル（腰の骨）を見る。ゴール演出（RacerGoalMotion）は見た目だけを着地点へ動かし本体は止まるため、ON でないとゴール後に誰もいない位置を見続ける。OFF：追従ターゲット本体の位置を見る（従来動作）")]
+        [SerializeField] private bool _lookAtVisualModel = true;
         [Range(10f, 300f)]
         [SerializeField] private float _simStartHeight = 95f;
         [SerializeField] private Vector2 _simApproachOffsetXZ = new Vector2(0f, -20f);
@@ -367,6 +370,15 @@ namespace AT_Murayama.StadiumCrowdV2
         private bool _delayedPosInitialized;
         private Transform _markerTransform;
         private double _lastEditorTime;
+
+        // 見た目のモデルの注視点（キャッシュ。毎フレームの検索はしない）
+        private const string VisualHipBoneName = "spine_C0_0_jnt";
+        private const float LookPointRetryInterval = 1f;
+        private Transform _resolvedLookPoint;
+        private Transform _resolvedLookSource;
+        private bool _resolvedLookUsesVisual;
+        private bool _lookPointIsFallback;
+        private float _nextLookPointRetryTime;
 
         private Camera _cachedMainCamera;
         private float _nextCameraLookupTime;
@@ -695,9 +707,10 @@ namespace AT_Murayama.StadiumCrowdV2
 
                 case TargetTrackingMode.FollowTransform:
                 {
-                    if (_lookAtTarget != null)
+                    Transform lookPoint = GetLookPointTransform();
+                    if (lookPoint != null)
                     {
-                        _currentTargetWorldPos = _lookAtTarget.position;
+                        _currentTargetWorldPos = lookPoint.position;
                         Vector3 localTarget = transform.InverseTransformPoint(_currentTargetWorldPos);
                         float distToLanding = Vector3.Distance(localTarget, _simLandingPointLocal);
                         landingExcitementBoost = Mathf.SmoothStep(45f, 5f, distToLanding) * 0.65f;
@@ -776,6 +789,90 @@ namespace AT_Murayama.StadiumCrowdV2
                     return;
                 }
             }
+        }
+
+        /// <summary>実行中に観客が見ている Transform（未解決なら null）。インスペクターの確認表示用。</summary>
+        public Transform CurrentLookPoint => _lookAtVisualModel ? _resolvedLookPoint : _lookAtTarget;
+
+        // 追従ターゲットから、実際に見る Transform を返す。
+        // ゴール演出（RacerGoalMotion）は CharacterAnimator の Transform だけを着地点へ動かし、本体はゴール地点で止まる。
+        // そのため本体ではなく見た目のモデルの腰を見る。レース中は見た目が本体の子として一緒に動くので、見え方は従来とほぼ同じ。
+        // 解決結果はキャッシュし、ターゲットが変わった・参照が破棄されたときだけ解決し直す（0 GC Alloc）。
+        private Transform GetLookPointTransform()
+        {
+            Transform source = _lookAtTarget;
+            if (source == null)
+            {
+                return null;
+            }
+
+            if (!_lookAtVisualModel)
+            {
+                _resolvedLookUsesVisual = false;
+                return source;
+            }
+
+            float now = Time.realtimeSinceStartup;
+            bool needsResolve = source != _resolvedLookSource
+                || !_resolvedLookUsesVisual
+                || _resolvedLookPoint == null
+                || (_lookPointIsFallback && now >= _nextLookPointRetryTime);
+
+            if (needsResolve)
+            {
+                ResolveLookPoint(source);
+                _resolvedLookSource = source;
+                _resolvedLookUsesVisual = true;
+                _nextLookPointRetryTime = now + LookPointRetryInterval;
+            }
+
+            return _resolvedLookPoint != null ? _resolvedLookPoint : source;
+        }
+
+        // 見た目のモデルが見つからないとき（RacerAnimationController が無い・Animator 未設定）は本体を見て、
+        // LookPointRetryInterval ごとに探し直す（GetComponentInChildren<T> は配列を作らないので GC は出ない）。
+        private void ResolveLookPoint(Transform source)
+        {
+            _resolvedLookPoint = source;
+            _lookPointIsFallback = true;
+
+            RacerAnimationController controller = source.GetComponentInChildren<RacerAnimationController>(true);
+            Animator animator = controller != null ? controller.CharacterAnimator : null;
+            if (animator == null)
+            {
+                return;
+            }
+
+            Transform hip = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null;
+            if (hip == null)
+            {
+                // RacerGoalMotion が腰として使う骨と同じ名前。見つからなければモデルの根元を見る。
+                hip = FindChildRecursive(animator.transform, VisualHipBoneName);
+            }
+
+            _resolvedLookPoint = hip != null ? hip : animator.transform;
+            _lookPointIsFallback = false;
+        }
+
+        // 見た目のモデルを解決するときに1回だけ呼ぶ（Transform.name の取得で文字列が作られるため毎フレームは呼ばない）。
+        private static Transform FindChildRecursive(Transform parent, string childName)
+        {
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                Transform child = parent.GetChild(i);
+                if (child.name == childName)
+                {
+                    return child;
+                }
+
+                Transform found = FindChildRecursive(child, childName);
+                if (found != null)
+                {
+                    return found;
+                }
+            }
+
+            return null;
         }
 
         // =====================================================================
