@@ -37,6 +37,7 @@ namespace AT_Murayama.TestFlight.Editor
             "CPUManager",
             "DummyRacer",
             "RaceGoalDirection",
+            "GoalPresentation",
             "TimelineRaceIntro",
             "RaceStatsCounter",
             "CourseGimmickPlacer",
