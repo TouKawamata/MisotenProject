@@ -39,6 +39,15 @@ public readonly struct GoalFallPath
             + (t3 - t2) * _duration * _endVelocity;
     }
 
+    public Vector3 EvaluateVelocity(float time)
+    {
+        float t = Mathf.Clamp01(time / _duration);
+        float t2 = t * t;
+        return (6f * t2 - 6f * t) / _duration * (_start - _end)
+            + (3f * t2 - 4f * t + 1f) * _startVelocity
+            + (3f * t2 - 2f * t) * _endVelocity;
+    }
+
     private static Vector3 Limit(Vector3 velocity, float maxHorizontalSpeed, float maxVerticalSpeed)
     {
         Vector2 horizontal = Vector2.ClampMagnitude(new Vector2(velocity.x, velocity.z), maxHorizontalSpeed);

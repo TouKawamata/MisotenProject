@@ -210,18 +210,23 @@ MonoBehaviour:
   _fallSettings:
     FallSeconds: 3
     LandingSpeed: 45
-    PoseBlendDelay: 0.2
-    PoseBlendSeconds: 0.4
+    KeepFlying: 1
+    FlightDiveAngle: 70
+    PoseSwitchSeconds: 0.6
+    PoseBlendSeconds: 0.2
+    TurnSeconds: 0.1
+  _cameraPattern: {fileID: 0}
   _cameraSettings:
-    PullBackSeconds: 2.5
+    PullBackSeconds: 0.35
     Distance: 9
     Height: 3.5
     ArcHeight: 2
     FieldOfView: 60
     MinFloorHeight: 1
-    ShakeAmplitude: 0.45
-    ShakeFrequency: 9
-    ShakeDamping: 7
+    ShakeAmplitude: 0.35
+    ShakeAngle: 5
+    ShakeFrequency: 11
+    ShakeDamping: 5
   _cameraSwitchDelay: 0.35
   _previewRank: 1
 --- !u!1 &904032717171696313

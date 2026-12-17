@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: GoalAnimation_Others
   m_EditorClassIdentifier: Assembly-CSharp::GoalAnimationProfile
   _characterClip: {fileID: 7400000, guid: dabcd454ee5093f459d2090410dde0b4, type: 2}
+  _cameraPattern: {fileID: 11400000, guid: e9163087fc0cfa84ca6b162ce5c178c3, type: 2}
   _cameraModel: {fileID: 919132149155446097, guid: 2bebf11ee803d874a903deed1316759a, type: 3}
   _cameraClip: {fileID: 1827226128182048838, guid: 2bebf11ee803d874a903deed1316759a, type: 3}
   _holdFrame: 14

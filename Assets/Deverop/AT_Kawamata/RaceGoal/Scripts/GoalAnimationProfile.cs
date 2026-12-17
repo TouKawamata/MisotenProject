@@ -11,7 +11,10 @@ public sealed class GoalAnimationProfile : ScriptableObject
     [Tooltip("キャラのクリップ。骨の階層をゲームのキャラに合わせたもの（Tools/RaceGoalで作る）")]
     [SerializeField] private AnimationClip _characterClip;
 
-    [Tooltip("カメラのFBX。空なら、カメラを切り替えず3人称のまま見せる")]
+    [Tooltip("着地からのカメラワーク。空なら、下のカメラのFBXを使う")]
+    [SerializeField] private GoalCameraPattern _cameraPattern;
+
+    [Tooltip("カメラのFBX（Camera Patternが空のときに使う）。これも空なら、カメラを切り替えず3人称のまま見せる")]
     [SerializeField] private GameObject _cameraModel;
 
     [Tooltip("カメラのFBXに入っているクリップ")]
@@ -53,6 +56,8 @@ public sealed class GoalAnimationProfile : ScriptableObject
 
     public AnimationClip CharacterClip => _characterClip;
 
+    public GoalCameraPattern CameraPattern => _cameraPattern;
+
     public GameObject CameraModel => _cameraModel;
 
     public AnimationClip CameraClip => _cameraClip;
@@ -60,6 +65,9 @@ public sealed class GoalAnimationProfile : ScriptableObject
     public AnimationClip StandClip => _standClip;
 
     public float StandBlendSeconds => _standBlendSeconds;
+
+    // コマ（元のクリップ）を秒に直すときの、1秒のコマ数。
+    public float FrameRate => _characterClip != null && _characterClip.frameRate > 0f ? _characterClip.frameRate : DefaultFrameRate;
 
     public float StandStartTime => ToSeconds(_standStartFrame);
 
@@ -77,7 +85,6 @@ public sealed class GoalAnimationProfile : ScriptableObject
 
     private float ToSeconds(int frame)
     {
-        float frameRate = _characterClip != null && _characterClip.frameRate > 0f ? _characterClip.frameRate : DefaultFrameRate;
-        return frame / frameRate;
+        return frame / FrameRate;
     }
 }

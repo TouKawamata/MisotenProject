@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using AT_Murayama.PlayerStatusUI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Serialization;
 
 // ゴール後の演出の窓口。ゴールしたレーサーを着地点へ降ろし、自分のカメラ・UIを切り替え、終わったらリザルトへ移る。
 // ・人が操作しているレーサー：順位に合ったアニメーションで喜ぶ。着地点は、人どうしで順位が上の方がPosition1。
@@ -60,9 +61,13 @@ public sealed class GoalPresentation : MonoBehaviour
     [SerializeField] private RacerGoalMotion.Settings _fallSettings = new RacerGoalMotion.Settings();
 
     [Header("カメラ")]
+    [Tooltip("カメラワーク。入れると、どの順位でもこれを使う。空なら、順位ごとのアニメーションの設定（Goal Animation Profile）のものを使う")]
+    [FormerlySerializedAs("_previewPattern")]
+    [SerializeField] private GoalCameraPattern _cameraPattern;
+
     [SerializeField] private GoalCameraWork.Settings _cameraSettings = new GoalCameraWork.Settings();
 
-    [Tooltip("着地の何秒後に、アニメーションのカメラへ切り替えるか。同時にゲームUIをすべて消す")]
+    [Tooltip("カメラワーク（Goal Camera Pattern）を使わず、カメラのFBXを使うときに、着地の何秒後に切り替えるか")]
     [Min(0f)]
     [SerializeField] private float _cameraSwitchDelay = 0.35f;
 
@@ -125,14 +130,13 @@ public sealed class GoalPresentation : MonoBehaviour
             return;
         }
 
-        bool isSwitched = _playerMotion.SecondsFromLanding >= _cameraSwitchDelay;
-        _cameraWork?.Apply(_playerMotion, isSwitched);
-        if (isSwitched)
+        _cameraWork?.Apply(_playerMotion);
+        if (_playerMotion.SecondsFromLanding >= (_cameraWork?.SwitchSeconds ?? _cameraSwitchDelay))
         {
             HideGameUi();
         }
 
-        if (_playerMotion.IsFinished && _exitCoroutine == null)
+        if (_playerMotion.SecondsFromEnd >= (_cameraWork?.EndHoldSeconds ?? 0f) && _exitCoroutine == null)
         {
             _exitCoroutine = StartCoroutine(ExitToResult(0f));
         }
@@ -187,10 +191,13 @@ public sealed class GoalPresentation : MonoBehaviour
         }
         else if (_gameplayCamera != null)
         {
+            GoalAnimationProfile profile = SelectAnimation(rank);
             _cameraWork = new GoalCameraWork(
                 _gameplayCamera,
                 _cameraSettings,
-                SelectAnimation(rank),
+                profile,
+                _cameraPattern != null ? _cameraPattern : profile.CameraPattern,
+                _cameraSwitchDelay,
                 _playerMotion.LandingPosition,
                 _playerMotion.LandingRotation);
         }
@@ -441,6 +448,12 @@ public sealed class GoalPresentation : MonoBehaviour
         if (!Application.isPlaying || _raceManager == null || _raceManager.PlayerData == null)
         {
             Debug.LogWarning("GoalPresentation: レースのシーンを再生してから実行してください", this);
+            return;
+        }
+
+        if (_hasPlayerStarted)
+        {
+            Debug.LogWarning("GoalPresentation: もうゴール演出が始まっています。再生し直してから、ゴールする前に実行してください", this);
             return;
         }
 

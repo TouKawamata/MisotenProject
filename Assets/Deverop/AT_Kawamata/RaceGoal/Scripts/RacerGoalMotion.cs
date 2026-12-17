@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
 
-// ゴール後のレーサー1人分の見た目（落下 → 着地 → 喜ぶ、または立つ）を動かす。
+// ゴール後のレーサー1人分の見た目（飛行したまま降りる → 着地の姿勢 → 着地 → 喜ぶ、または立つ）を動かす。
 // 動かすのはRacerAnimationControllerのCharacterAnimatorのTransformだけで、レーサー本体（当たり判定・通信の位置）は触らない。
 // アニメーションはAnimatorControllerの上にPlayableGraphで重ね、重みを0から1にして飛行の姿勢からつなぐ（AnimatorControllerは変えない）。
 // 毎フレーム、UpdateでTick、アニメーションが反映された後のLateUpdateでApplyPoseを呼ぶ。終わったら必ずRestoreを呼ぶ。
@@ -21,19 +21,31 @@ public sealed class RacerGoalMotion
         [Min(0f)]
         public float LandingSpeed = 45f;
 
-        [Tooltip("ゴールしてから、落下の姿勢に移り始めるまでの秒数。1人称のカメラが頭の前から離れるのを待つ")]
-        [Min(0f)]
-        public float PoseBlendDelay = 0.2f;
+        [Tooltip("ゴールした後も、飛行アニメーションと足裏の炎を続けるか。オフなら、ゴールしたらすぐに着地の姿勢へ切り替える（Flight Dive Angle・Pose Switch Secondsは使わない）")]
+        public bool KeepFlying = true;
 
-        [Tooltip("飛行の姿勢から落下の姿勢へ移る秒数")]
+        [Tooltip("飛行中に、頭を下へ傾ける角度（度）。着地の姿勢へ切り替えるまで、この角度を保つ。0なら水平、90なら真下を向く")]
+        [Range(0f, 90f)]
+        public float FlightDiveAngle = 60f;
+
+        [Tooltip("着地の何秒前に、飛行から着地の姿勢へ切り替え始めるか。大きいほど、高い所で切り替わる。"
+            + "着地のクリップが動き出すまで（今のクリップでは着地の約0.28秒前）に切り替え終わるように、短すぎるときは自動で早める")]
+        [Min(0f)]
+        public float PoseSwitchSeconds = 0.6f;
+
+        [Tooltip("飛行の姿勢から着地の姿勢へ移る秒数")]
         [Min(0.01f)]
-        public float PoseBlendSeconds = 0.4f;
+        public float PoseBlendSeconds = 0.2f;
+
+        [Tooltip("切り替え始めてから、体の向きが着地点の向きに変わり終わるまでの秒数。短いほど、素早く向きを変える")]
+        [Min(0.01f)]
+        public float TurnSeconds = 0.15f;
     }
 
     private const string HipBoneName = "spine_C0_0_jnt";
 
-    // 落下の軌道のうち、この割合までに着地点の向きへ回り終える。
-    private const float TurnEndRate = 0.8f;
+    // ゴールしてから、体が飛行中の角度になるまでの秒数。
+    private const float DiveStartSeconds = 0.4f;
 
     // 着地の速さのために足す高さは、落ちる高さのこの割合まで（低い所から始めたときに、上に戻らないようにする）。
     private const float MaxExtraHeightRate = 0.5f;
@@ -58,8 +70,10 @@ public sealed class RacerGoalMotion
     private readonly GoalFallPath _path;
     private readonly float _extraFallSpeed;
     private readonly float _fallSeconds;
-    private readonly float _poseBlendDelay;
+    private readonly float _flightDiveAngle;
+    private readonly float _poseSwitchElapsed;
     private readonly float _poseBlendSeconds;
+    private readonly float _turnSeconds;
     private readonly bool _standsUp;
     private readonly float _standStartSeconds;
     private readonly float _standBlendSeconds;
@@ -70,6 +84,7 @@ public sealed class RacerGoalMotion
     private AnimationClipPlayable _goalPlayable;
 
     private float _elapsed;
+    private bool _isFlameHidden;
     private Vector3 _hipPosition;
     private Vector3 _standHipPosition;
     private bool _hasStandHipPosition;
@@ -99,14 +114,19 @@ public sealed class RacerGoalMotion
         _landingPosition = landingPosition;
         _landingRotation = landingRotation;
         _startRotation = _character.rotation;
-        _poseBlendDelay = Mathf.Max(0f, settings.PoseBlendDelay);
+        _flightDiveAngle = settings.FlightDiveAngle;
         _poseBlendSeconds = Mathf.Max(0.01f, settings.PoseBlendSeconds);
+        _turnSeconds = Mathf.Max(0.01f, settings.TurnSeconds);
         _standsUp = standsUp && profile.StandClip != null;
         _standStartSeconds = _timeline.ToSecondsFromLanding(profile.StandStartTime);
         _standBlendSeconds = Mathf.Max(0.01f, profile.StandBlendSeconds);
 
-        // クリップを進めて着地させる分（LeadSeconds）と、飛行の姿勢からつなぐ分は、必ず落下の中に収める。
-        _fallSeconds = Mathf.Max(settings.FallSeconds, _timeline.LeadSeconds + _poseBlendDelay + _poseBlendSeconds);
+        // 姿勢と向きの切り替えは、クリップを進めて着地させる（LeadSeconds）前に終わらせ、どちらも必ず落下の中に収める。
+        float minSwitchSeconds = _timeline.LeadSeconds + Mathf.Max(_poseBlendSeconds, _turnSeconds);
+        _fallSeconds = Mathf.Max(settings.FallSeconds, minSwitchSeconds);
+        _poseSwitchElapsed = settings.KeepFlying
+            ? Mathf.Max(0f, _fallSeconds - Mathf.Max(settings.PoseSwitchSeconds, minSwitchSeconds))
+            : 0f;
 
         _hipPosition = _hip.position;
         Heading = ToHeading(_character.forward);
@@ -128,11 +148,6 @@ public sealed class RacerGoalMotion
             _skins[i].updateWhenOffscreen = true;
         }
 
-        if (_flameView != null)
-        {
-            _flameView.SetHidden(true);
-        }
-
         BuildGraph(profile);
         ApplyAnimation();
     }
@@ -143,8 +158,8 @@ public sealed class RacerGoalMotion
     // ゴールからの秒数。
     public float Elapsed => _elapsed;
 
-    // クリップを最後まで再生した。
-    public bool IsFinished => SecondsFromLanding >= _timeline.EndSeconds;
+    // クリップの最後からの秒数（終わる前はマイナス）。
+    public float SecondsFromEnd => SecondsFromLanding - _timeline.EndSeconds;
 
     public float ClipTime => _timeline.ToClipTime(SecondsFromLanding);
 
@@ -153,6 +168,9 @@ public sealed class RacerGoalMotion
     public Vector3 LandingPosition => _landingPosition;
 
     public Quaternion LandingRotation => _landingRotation;
+
+    // 着地の姿勢へ切り替え始めてからの秒数（始める前はマイナス）。
+    public float SecondsFromPoseSwitch => _elapsed - _poseSwitchElapsed;
 
     // 今のキャラの水平な向き。
     public Quaternion Heading { get; private set; }
@@ -202,6 +220,11 @@ public sealed class RacerGoalMotion
     public void Tick(float deltaTime)
     {
         _elapsed += deltaTime;
+        if (!_isFlameHidden && _elapsed >= _poseSwitchElapsed)
+        {
+            SetFlameHidden(true);
+        }
+
         ApplyAnimation();
     }
 
@@ -215,8 +238,8 @@ public sealed class RacerGoalMotion
 
         if (_elapsed < _path.Duration)
         {
-            float turnRate = Mathf.SmoothStep(0f, 1f, _elapsed / (_path.Duration * TurnEndRate));
-            _character.rotation = Quaternion.Slerp(_startRotation, _landingRotation, turnRate);
+            float turnRest = 1f - Mathf.Clamp01((_elapsed - _poseSwitchElapsed) / _turnSeconds);
+            _character.rotation = Quaternion.Slerp(_landingRotation, GetFlightRotation(), turnRest * turnRest * turnRest);
             _character.position += _path.Evaluate(_elapsed) - _hip.position;
         }
         else
@@ -256,9 +279,36 @@ public sealed class RacerGoalMotion
             }
         }
 
+        if (_isFlameHidden)
+        {
+            SetFlameHidden(false);
+        }
+    }
+
+    // 飛行の姿勢のまま、決まった角度で頭を下げる。軌道は途中でゆるやかになるので、上下の角度を進む向きに合わせると、途中で体が水平に起きてしまう。
+    // 左右は進む向きに合わせる。
+    private Quaternion GetFlightRotation()
+    {
+        // 切り替え始めたら、その時の向きから着地点の向きへ変える。
+        float flightSeconds = Mathf.Min(_elapsed, _poseSwitchElapsed);
+        Vector3 velocity = _path.EvaluateVelocity(flightSeconds);
+        var horizontal = new Vector3(velocity.x, 0f, velocity.z);
+        if (horizontal.sqrMagnitude < 0.0001f)
+        {
+            horizontal = _startRotation * Vector3.forward;
+            horizontal.y = 0f;
+        }
+
+        Quaternion dive = ToHeading(horizontal) * Quaternion.Euler(_flightDiveAngle, 0f, 0f);
+        return Quaternion.Slerp(_startRotation, dive, Mathf.SmoothStep(0f, 1f, flightSeconds / DiveStartSeconds));
+    }
+
+    private void SetFlameHidden(bool isHidden)
+    {
+        _isFlameHidden = isHidden;
         if (_flameView != null)
         {
-            _flameView.SetHidden(false);
+            _flameView.SetHidden(isHidden);
         }
     }
 
@@ -356,7 +406,7 @@ public sealed class RacerGoalMotion
             return;
         }
 
-        _output.SetWeight(Mathf.SmoothStep(0f, 1f, (_elapsed - _poseBlendDelay) / _poseBlendSeconds));
+        _output.SetWeight(Mathf.SmoothStep(0f, 1f, (_elapsed - _poseSwitchElapsed) / _poseBlendSeconds));
         _goalPlayable.SetTime(ClipTime);
         if (_standsUp)
         {

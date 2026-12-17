@@ -2,16 +2,16 @@ using System;
 using UnityEngine;
 
 // ゴール演出のカメラ。PlayerのMainカメラをそのまま動かす（雲・音・UIがMainカメラを前提にしているため、別のカメラに切り替えない）。
-// 1人称の位置 → 後ろ上の3人称へ引く → 着地で縦に揺れる → カメラのFBXの視点、の順に動かす。終わったら必ずRestoreを呼ぶ。
+// 1人称の位置 → 後ろ上の3人称へ一気に引く → カメラワーク（GoalCameraPattern）、の順に動かし、着地で揺らす。終わったら必ずRestoreを呼ぶ。
 public sealed class GoalCameraWork
 {
     [Serializable]
     public sealed class Settings
     {
         [Header("3人称への引き")]
-        [Tooltip("1人称から3人称へ引き終わるまでの秒数")]
+        [Tooltip("1人称から3人称へ、勢いよく引き終わるまでの秒数。着地の姿勢に切り替わったときに、キャラの真後ろへ回る秒数にも使う")]
         [Min(0.01f)]
-        public float PullBackSeconds = 2.5f;
+        public float PullBackSeconds = 0.35f;
 
         [Tooltip("キャラの後ろへの距離（m）")]
         [Min(0.1f)]
@@ -33,23 +33,38 @@ public sealed class GoalCameraWork
         public float MinFloorHeight = 1f;
 
         [Header("着地の揺れ")]
-        [Tooltip("縦の揺れの大きさ（m）")]
+        [Tooltip("揺れの大きさ（カメラの位置。m）")]
         [Min(0f)]
-        public float ShakeAmplitude = 0.45f;
+        public float ShakeAmplitude = 0.35f;
+
+        [Tooltip("揺れの大きさ（カメラの向き。度）")]
+        [Min(0f)]
+        public float ShakeAngle = 5f;
 
         [Tooltip("揺れの速さ（1秒に何往復するか）")]
         [Min(0f)]
-        public float ShakeFrequency = 9f;
+        public float ShakeFrequency = 11f;
 
         [Tooltip("揺れの収まりの速さ。大きいほど早く止まる")]
         [Min(0f)]
-        public float ShakeDamping = 7f;
+        public float ShakeDamping = 5f;
     }
+
+    // 揺れたカメラが床の下に入らないように、床からこの高さ（m）より上に保つ。
+    private const float MinShakenHeight = 0.12f;
+
+    // 横の揺れ・傾きの揺れは、縦と違う速さと大きさにする（同じだと、まっすぐな往復に見える）。
+    private const float SideShakeRate = 0.5f;
+    private const float SideShakeFrequencyRate = 0.77f;
 
     private readonly Camera _camera;
     private readonly Transform _cameraTransform;
     private readonly CameraController _controller;
     private readonly Settings _settings;
+    private readonly GoalCameraPattern _pattern;
+    private readonly GoalClipTimeline _timeline;
+    private readonly float _frameRate;
+    private readonly float _clipCameraDelay;
     private readonly AnimationClip _clip;
     private readonly GameObject _clipCameraRoot;
     private readonly GameObject _clipCameraObject;
@@ -62,14 +77,32 @@ public sealed class GoalCameraWork
     private float _restFieldOfView;
     private Vector3 _startOffset;
     private Quaternion _startRotation;
+    private Quaternion _startHeading;
 
+    // patternがnullなら、カメラのFBXを使う。clipCameraDelayは、そのときに着地の何秒後に切り替えるか。
     // カメラのFBXは、切り替えるときに引っかからないように最初に作っておく（映すのには使わず、位置・向き・画角だけを読む）。
-    public GoalCameraWork(Camera camera, Settings settings, GoalAnimationProfile profile, Vector3 landingPosition, Quaternion landingRotation)
+    public GoalCameraWork(
+        Camera camera,
+        Settings settings,
+        GoalAnimationProfile profile,
+        GoalCameraPattern pattern,
+        float clipCameraDelay,
+        Vector3 landingPosition,
+        Quaternion landingRotation)
     {
         _camera = camera;
         _cameraTransform = camera.transform;
         _controller = camera.GetComponent<CameraController>();
         _settings = settings;
+        _timeline = profile.CreateTimeline();
+        _frameRate = profile.FrameRate;
+        _clipCameraDelay = clipCameraDelay;
+        if (pattern != null && pattern.KeyCount > 0)
+        {
+            _pattern = pattern;
+            return;
+        }
+
         _clip = profile.CameraClip;
         if (profile.CameraModel == null || _clip == null)
         {
@@ -79,7 +112,11 @@ public sealed class GoalCameraWork
         _clipCameraRoot = CreateClipCamera(profile.CameraModel, landingPosition, landingRotation, out _clipCameraObject, out _clipCamera);
     }
 
-    private bool HasClipCamera => _clipCamera != null;
+    // 3人称からカメラワークへ切り替わる、着地からの秒数（着地前はマイナス）。この瞬間にゲームUIも消す。
+    public float SwitchSeconds => _pattern != null ? _pattern.GetStartSeconds(_timeline, _frameRate) : _clipCameraDelay;
+
+    // クリップが終わってから、最後の姿勢のまま見せる秒数。
+    public float EndHoldSeconds => _pattern != null ? _pattern.EndHoldSeconds : 0f;
 
     // カメラのFBXを、着地点を原点にして置く。クリップがFBXの一番上のTransformを動かすので、置く場所は親で決める。
     public static GameObject CreateClipCamera(GameObject model, Vector3 position, Quaternion rotation, out GameObject instance, out Camera camera)
@@ -103,8 +140,8 @@ public sealed class GoalCameraWork
         return 2f * Mathf.Atan(1f / camera.projectionMatrix.m11) * Mathf.Rad2Deg;
     }
 
-    // LateUpdateで、キャラの位置が決まった後に呼ぶ。useClipCameraがtrueならカメラのFBXの視点にする。
-    public void Apply(RacerGoalMotion motion, bool useClipCamera)
+    // LateUpdateで、キャラの位置が決まった後に呼ぶ。
+    public void Apply(RacerGoalMotion motion)
     {
         if (_camera == null)
         {
@@ -116,14 +153,20 @@ public sealed class GoalCameraWork
             Begin(motion);
         }
 
-        if (useClipCamera && HasClipCamera)
-        {
-            ApplyClipCamera(motion.ClipTime);
-        }
-        else
+        if (motion.SecondsFromLanding < SwitchSeconds || (_pattern == null && _clipCamera == null))
         {
             ApplyThirdPerson(motion);
         }
+        else if (_pattern != null)
+        {
+            ApplyPattern(motion);
+        }
+        else
+        {
+            ApplyClipCamera(motion.ClipTime);
+        }
+
+        ApplyShake(motion);
     }
 
     public void Restore()
@@ -154,6 +197,7 @@ public sealed class GoalCameraWork
         _restFieldOfView = _camera.fieldOfView;
         _startOffset = _cameraTransform.position - motion.HipPosition;
         _startRotation = _cameraTransform.rotation;
+        _startHeading = motion.Heading;
         if (_controller != null)
         {
             _wasControllerEnabled = _controller.enabled;
@@ -163,36 +207,82 @@ public sealed class GoalCameraWork
 
     private void ApplyThirdPerson(RacerGoalMotion motion)
     {
-        // 位置は、キャラが起き上がって頭が前を横切る前に離れるように、最初を速くする。向きと画角はなだらかに変える。
-        float time = Mathf.Clamp01(motion.Elapsed / _settings.PullBackSeconds);
-        float moveRate = 1f - (1f - time) * (1f - time);
-        float rate = Mathf.SmoothStep(0f, 1f, time);
+        // この後の切り替えと勢いを揃えて、一気に引く。引いた後にゆっくり回り込まないように、飛行中はキャラが向きを変えても、ゴールしたときの向きの後ろから追う。
+        // 着地の姿勢に切り替わったら、背中が見えるように、キャラの真後ろへ一気に回る。
+        float rate = EaseWhip(motion.Elapsed);
+        Quaternion heading = Quaternion.SlerpUnclamped(_startHeading, motion.LandingRotation, EaseWhip(motion.SecondsFromPoseSwitch));
 
-        Vector3 backOffset = motion.Heading * new Vector3(0f, _settings.Height, -_settings.Distance);
-        Vector3 offset = Vector3.Lerp(_startOffset, backOffset, moveRate);
-        offset += Vector3.up * (Mathf.Sin(moveRate * Mathf.PI) * _settings.ArcHeight);
+        Vector3 backOffset = heading * new Vector3(0f, _settings.Height, -_settings.Distance);
+        Vector3 offset = Vector3.LerpUnclamped(_startOffset, backOffset, rate);
+        offset += Vector3.up * (Mathf.Sin(Mathf.Clamp01(rate) * Mathf.PI) * _settings.ArcHeight);
 
-        Vector3 position = motion.HipPosition + offset;
-        position.y = Mathf.Max(position.y, motion.LandingPosition.y + _settings.MinFloorHeight);
-        Quaternion lookRotation = Quaternion.LookRotation(motion.HipPosition - position, Vector3.up);
-
-        position += Vector3.up * EvaluateShake(motion.SecondsFromLanding);
-        _cameraTransform.SetPositionAndRotation(position, Quaternion.Slerp(_startRotation, lookRotation, rate));
+        // 向きは、引き終わった位置からの向きへ変える（途中の位置から見ると、頭の上を越えるときに真下を向く）。
+        Quaternion lookRotation = Quaternion.LookRotation(motion.HipPosition - ClampToFloor(motion.HipPosition + backOffset, motion), Vector3.up);
+        _cameraTransform.SetPositionAndRotation(
+            ClampToFloor(motion.HipPosition + offset, motion),
+            Quaternion.SlerpUnclamped(_startRotation, lookRotation, rate));
 
         // ブーストの演出が毎フレーム画角を動かすので、ここで上書きする。
-        _camera.fieldOfView = Mathf.Lerp(_restFieldOfView, _settings.FieldOfView, rate);
+        _camera.fieldOfView = Mathf.LerpUnclamped(_restFieldOfView, _settings.FieldOfView, rate);
     }
 
-    // 着地の瞬間に下へ沈み、揺れながら収まる。
-    private float EvaluateShake(float secondsFromLanding)
+    private float EaseWhip(float seconds)
     {
-        if (secondsFromLanding <= 0f)
+        return GoalCameraPattern.Ease(GoalCameraMove.Whip, Mathf.Clamp01(seconds / _settings.PullBackSeconds));
+    }
+
+    private Vector3 ClampToFloor(Vector3 position, RacerGoalMotion motion)
+    {
+        position.y = Mathf.Max(position.y, motion.LandingPosition.y + _settings.MinFloorHeight);
+        return position;
+    }
+
+    private void ApplyPattern(RacerGoalMotion motion)
+    {
+        GoalCameraPose pose = _pattern.Evaluate(_timeline, _frameRate, motion.SecondsFromLanding);
+        _cameraTransform.SetPositionAndRotation(
+            motion.LandingPosition + motion.LandingRotation * pose.Position,
+            motion.LandingRotation * pose.Rotation);
+        _camera.fieldOfView = pose.FieldOfView;
+    }
+
+    // 着地と、揺れを付けた視点になった瞬間に、カメラを揺らす。
+    private void ApplyShake(RacerGoalMotion motion)
+    {
+        Vector2 shake = EvaluateShake(motion.SecondsFromLanding);
+        for (int i = 0; _pattern != null && i < _pattern.KeyCount; i++)
         {
-            return 0f;
+            float strength = _pattern.GetKey(i).Shake;
+            if (strength > 0f)
+            {
+                shake += EvaluateShake(motion.SecondsFromLanding - _pattern.GetSeconds(i, _timeline, _frameRate)) * strength;
+            }
         }
 
-        float decay = Mathf.Exp(-_settings.ShakeDamping * secondsFromLanding);
-        return -_settings.ShakeAmplitude * decay * Mathf.Sin(secondsFromLanding * _settings.ShakeFrequency * Mathf.PI * 2f);
+        if (shake == Vector2.zero)
+        {
+            return;
+        }
+
+        // アップ（画角が小さい）のときは、同じ角度でも大きく見えるので、その分を弱める。
+        float angle = _settings.ShakeAngle * Mathf.Min(1f, _camera.fieldOfView / _settings.FieldOfView);
+        _cameraTransform.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
+        position += rotation * new Vector3(shake.x, shake.y, 0f) * _settings.ShakeAmplitude;
+        position.y = Mathf.Max(position.y, motion.LandingPosition.y + MinShakenHeight);
+        rotation *= Quaternion.Euler(-shake.y * angle, 0f, shake.x * angle);
+        _cameraTransform.SetPositionAndRotation(position, rotation);
+    }
+
+    // 下へ沈み、揺れながら収まる（xが横、yが縦。大きさは約1）。
+    private Vector2 EvaluateShake(float seconds)
+    {
+        if (seconds <= 0f)
+        {
+            return Vector2.zero;
+        }
+
+        float phase = seconds * _settings.ShakeFrequency * Mathf.PI * 2f;
+        return new Vector2(SideShakeRate * Mathf.Sin(phase * SideShakeFrequencyRate), -Mathf.Sin(phase)) * Mathf.Exp(-_settings.ShakeDamping * seconds);
     }
 
     private void ApplyClipCamera(float clipTime)

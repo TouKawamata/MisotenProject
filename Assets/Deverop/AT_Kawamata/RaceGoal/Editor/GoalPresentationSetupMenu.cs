@@ -16,6 +16,7 @@ public static class GoalPresentationSetupMenu
     private const string ClipPath = RootFolder + "/Animation/kubota_yorokobi_Fixed.anim";
     private const string TopProfilePath = RootFolder + "/Data/GoalAnimation_Top3.asset";
     private const string OtherProfilePath = RootFolder + "/Data/GoalAnimation_Others.asset";
+    private const string CameraPatternPath = RootFolder + "/Data/GoalCamera_Default.asset";
     private const string PrefabPath = RootFolder + "/Prefab/GoalPresentation.prefab";
 
     private const string CharacterFbxPath = "Assets/TeamResources/Art/Animation/kubota_yorokobi.fbx";
@@ -177,6 +178,7 @@ public static class GoalPresentationSetupMenu
         profile = ScriptableObject.CreateInstance<GoalAnimationProfile>();
         var serialized = new SerializedObject(profile);
         serialized.FindProperty("_characterClip").objectReferenceValue = characterClip;
+        serialized.FindProperty("_cameraPattern").objectReferenceValue = AssetDatabase.LoadAssetAtPath<GoalCameraPattern>(CameraPatternPath);
         serialized.FindProperty("_cameraModel").objectReferenceValue = cameraModel;
         serialized.FindProperty("_cameraClip").objectReferenceValue = cameraClip;
         serialized.FindProperty("_standClip").objectReferenceValue = standClip;

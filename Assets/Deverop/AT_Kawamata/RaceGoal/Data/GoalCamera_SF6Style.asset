@@ -1,0 +1,79 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1f120f09b9875024cafa07d177d6623a, type: 3}
+  m_Name: GoalCamera_SF6Style
+  m_EditorClassIdentifier: Assembly-CSharp::GoalCameraPattern
+  _keys:
+  - Frame: 13
+    Move: 0
+    Position: {x: -1.9, y: 0.3, z: 3.6}
+    LookAt: {x: -0.5, y: 0.65, z: 1.8}
+    FieldOfView: 50
+    Roll: 0
+    Shake: 0
+  - Frame: 52
+    Move: 1
+    Position: {x: -1.7, y: 0.3, z: 3.4}
+    LookAt: {x: -0.5, y: 0.7, z: 1.8}
+    FieldOfView: 48
+    Roll: 0
+    Shake: 0
+  - Frame: 52
+    Move: 0
+    Position: {x: 1, y: 1, z: 3.5}
+    LookAt: {x: -0.2, y: 1.6, z: 1.8}
+    FieldOfView: 36
+    Roll: 8
+    Shake: 0
+  - Frame: 80
+    Move: 1
+    Position: {x: 0.8, y: 1.1, z: 3.5}
+    LookAt: {x: -0.2, y: 1.8, z: 1.85}
+    FieldOfView: 34
+    Roll: 8
+    Shake: 0
+  - Frame: 80
+    Move: 0
+    Position: {x: -3.6, y: 1.5, z: 3.6}
+    LookAt: {x: -0.1, y: 2, z: 1.5}
+    FieldOfView: 46
+    Roll: -7
+    Shake: 0
+  - Frame: 125
+    Move: 1
+    Position: {x: -3.2, y: 1.6, z: 3.8}
+    LookAt: {x: 0, y: 2.5, z: 1.4}
+    FieldOfView: 46
+    Roll: -7
+    Shake: 0
+  - Frame: 125
+    Move: 0
+    Position: {x: 1.7, y: 1.1, z: 5.2}
+    LookAt: {x: 0, y: 2.2, z: 1.2}
+    FieldOfView: 46
+    Roll: 7
+    Shake: 0
+  - Frame: 190
+    Move: 1
+    Position: {x: 1.2, y: 1.1, z: 4.9}
+    LookAt: {x: 0, y: 2.3, z: 1.2}
+    FieldOfView: 45
+    Roll: 7
+    Shake: 0
+  - Frame: 196
+    Move: 4
+    Position: {x: 0.75, y: 2.95, z: 2.85}
+    LookAt: {x: 0.1, y: 3.22, z: 1.2}
+    FieldOfView: 42
+    Roll: -8
+    Shake: 0.6
+  _endHoldSeconds: 1

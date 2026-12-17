@@ -20,8 +20,12 @@ public class GoalPresentationSelfTest
             ("時刻の変換は元に戻せる", test.Timeline_IsInvertible),
             ("着地より前からは伸ばさない", test.Timeline_DoesNotStretchBeforeLanding),
             ("落下の軌道は始点・終点・速さが合う", test.FallPath_MatchesEnds),
+            ("落下の速度は軌道の動きと合う", test.FallPath_VelocityMatchesMovement),
             ("速すぎても着地点を通り過ぎない", test.FallPath_DoesNotOvershoot),
             ("着地点は人どうしの順位で決まる", test.Slots_UseOnlyHumanRanks),
+            ("カメラは着地の前に切り替わり、カットまで前の視点を保つ", test.Camera_CutsAtFrame),
+            ("カメラは見る場所を中心に回り込む", test.Camera_MovesAroundTarget),
+            ("勢いよく移っても、最後は決めた視点に止まる", test.Camera_WhipEndsAtKey),
         };
 
         int failed = 0;
@@ -99,6 +103,18 @@ public class GoalPresentationSelfTest
     }
 
     [Test]
+    public void FallPath_VelocityMatchesMovement()
+    {
+        var path = new GoalFallPath(new Vector3(-80f, 60f, 10f), new Vector3(40f, 2f, 0f), new Vector3(0f, 5f, 0f), new Vector3(0f, -17f, 0f), 2.7f);
+
+        const float Step = 0.001f;
+        foreach (float time in new[] { 0.1f, 1f, 2f, 2.6f })
+        {
+            AssertNear((path.Evaluate(time + Step) - path.Evaluate(time - Step)) / (Step * 2f), path.EvaluateVelocity(time), 0.1f);
+        }
+    }
+
+    [Test]
     public void FallPath_DoesNotOvershoot()
     {
         var path = new GoalFallPath(new Vector3(-50f, 40f, 0f), new Vector3(300f, 0f, 0f), Vector3.zero, new Vector3(0f, -100f, 0f), 2.7f);
@@ -119,6 +135,65 @@ public class GoalPresentationSelfTest
         Assert.AreEqual(0, GoalLandingSlots.GetHumanIndex(5, Array.Empty<int>()), "1人なら何位でもPosition1");
         Assert.AreEqual(0, GoalLandingSlots.GetHumanIndex(3, new[] { 6 }), "順位が上の人がPosition1");
         Assert.AreEqual(1, GoalLandingSlots.GetHumanIndex(6, new[] { 3 }), "順位が下の人がPosition2");
+    }
+
+    [Test]
+    public void Camera_CutsAtFrame()
+    {
+        GoalClipTimeline timeline = CreateTimeline();
+        GoalCameraPattern pattern = CreatePattern(
+            (13f, GoalCameraMove.Cut, new Vector3(0f, 1f, 4f)),
+            (100f, GoalCameraMove.Cut, new Vector3(0f, 1f, 8f)));
+        Assert.AreEqual(-18f / FrameRate, pattern.GetStartSeconds(timeline, FrameRate), Tolerance);
+
+        float cutSeconds = timeline.ToSecondsFromLanding(100f / FrameRate);
+        AssertNear(new Vector3(0f, 1f, 4f), pattern.Evaluate(timeline, FrameRate, cutSeconds - 0.01f).Position, Tolerance);
+        AssertNear(new Vector3(0f, 1f, 8f), pattern.Evaluate(timeline, FrameRate, cutSeconds + 0.01f).Position, Tolerance);
+    }
+
+    [Test]
+    public void Camera_MovesAroundTarget()
+    {
+        GoalClipTimeline timeline = CreateTimeline();
+        GoalCameraPattern pattern = CreatePattern(
+            (100f, GoalCameraMove.Cut, new Vector3(0f, 1f, 5f)),
+            (160f, GoalCameraMove.Linear, new Vector3(5f, 1f, 0f)));
+        Vector3 middle = pattern.Evaluate(timeline, FrameRate, timeline.ToSecondsFromLanding(130f / FrameRate)).Position;
+        AssertNear(new Vector3(5f * Mathf.Sqrt(0.5f), 1f, 5f * Mathf.Sqrt(0.5f)), middle, 0.01f);
+    }
+
+    [Test]
+    public void Camera_WhipEndsAtKey()
+    {
+        GoalClipTimeline timeline = CreateTimeline();
+        var end = new Vector3(1f, 2f, 3f);
+        GoalCameraPattern pattern = CreatePattern(
+            (100f, GoalCameraMove.Cut, new Vector3(0f, 1f, 8f)),
+            (110f, GoalCameraMove.Whip, end));
+        float endSeconds = timeline.ToSecondsFromLanding(110f / FrameRate);
+        AssertNear(end, pattern.Evaluate(timeline, FrameRate, endSeconds - 0.0001f).Position, 0.01f);
+        AssertNear(end, pattern.Evaluate(timeline, FrameRate, endSeconds + 5f).Position, Tolerance);
+    }
+
+    // 高さ1mの原点の上を見る視点を並べたカメラワーク。
+    private static GoalCameraPattern CreatePattern(params (float Frame, GoalCameraMove Move, Vector3 Position)[] keys)
+    {
+        var pattern = ScriptableObject.CreateInstance<GoalCameraPattern>();
+        var serialized = new SerializedObject(pattern);
+        SerializedProperty array = serialized.FindProperty("_keys");
+        array.arraySize = keys.Length;
+        for (int i = 0; i < keys.Length; i++)
+        {
+            SerializedProperty key = array.GetArrayElementAtIndex(i);
+            key.FindPropertyRelative("Frame").floatValue = keys[i].Frame;
+            key.FindPropertyRelative("Move").enumValueIndex = (int)keys[i].Move;
+            key.FindPropertyRelative("Position").vector3Value = keys[i].Position;
+            key.FindPropertyRelative("LookAt").vector3Value = Vector3.up;
+            key.FindPropertyRelative("FieldOfView").floatValue = 50f;
+        }
+
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+        return pattern;
     }
 
     // 今のkubota_yorokobiの設定（落下14・着地31・伸ばす31～80を2.5倍・全250コマ）。

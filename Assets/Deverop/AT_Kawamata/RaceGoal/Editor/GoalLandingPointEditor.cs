@@ -38,7 +38,14 @@ public sealed class GoalLandingPointEditor : Editor
     private static void AlignSceneView(GoalLandingPoint point, bool isEnd)
     {
         SceneView sceneView = SceneView.lastActiveSceneView;
-        GoalAnimationProfile profile = FindProfile();
+        GoalAnimationProfile profile = FindProfile(out GoalCameraPattern pattern);
+        if (sceneView != null && profile != null && pattern != null && pattern.KeyCount > 0)
+        {
+            GoalClipTimeline timeline = profile.CreateTimeline();
+            GoalCameraPatternEditor.AlignSceneView(point, pattern.Evaluate(timeline, profile.FrameRate, isEnd ? timeline.EndSeconds : 0f));
+            return;
+        }
+
         if (sceneView == null || profile == null || profile.CameraModel == null || profile.CameraClip == null)
         {
             Debug.LogWarning("GoalLandingPointEditor: シーンビューか、GoalPresentationのアニメーションの設定（カメラ）がありません", point);
@@ -66,17 +73,28 @@ public sealed class GoalLandingPointEditor : Editor
         }
     }
 
-    private static GoalAnimationProfile FindProfile()
+    // 1位のアニメーションの設定と、実際に使われるカメラワーク。
+    private static GoalAnimationProfile FindProfile(out GoalCameraPattern pattern)
     {
+        pattern = null;
         var presentation = FindFirstObjectByType<GoalPresentation>(FindObjectsInactive.Include);
         if (presentation == null)
         {
             return null;
         }
 
-        SerializedProperty animations = new SerializedObject(presentation).FindProperty("_rankAnimations");
-        return animations.arraySize > 0
+        var serialized = new SerializedObject(presentation);
+        SerializedProperty animations = serialized.FindProperty("_rankAnimations");
+        GoalAnimationProfile profile = animations.arraySize > 0
             ? animations.GetArrayElementAtIndex(0).FindPropertyRelative("Profile").objectReferenceValue as GoalAnimationProfile
             : null;
+
+        pattern = serialized.FindProperty("_cameraPattern").objectReferenceValue as GoalCameraPattern;
+        if (pattern == null && profile != null)
+        {
+            pattern = profile.CameraPattern;
+        }
+
+        return profile;
     }
 }
