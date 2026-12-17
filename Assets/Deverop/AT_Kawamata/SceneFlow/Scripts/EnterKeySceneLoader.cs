@@ -21,6 +21,9 @@ public class EnterKeySceneLoader : MonoBehaviour
 
     public string NextSceneName => _nextSceneName;
 
+    // 決定してから読み込むまでの秒数（BGMのフェードアウトの長さに使う）。
+    public float LoadDelay => _loadDelay;
+
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;

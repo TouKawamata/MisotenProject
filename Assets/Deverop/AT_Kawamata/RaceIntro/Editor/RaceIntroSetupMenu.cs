@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 // Tools/RaceIntro：スタートの演出の2案（案1＝後ろから、案2＝正面から）を、開いているシーンに置く・切り替える。
 // ・「開いているシーンに2案を置く」：プレハブ（無ければ作る）を置き、参照と、スタート位置の真下の床の高さを入れる。どの演出を使うかは変えない。
-// ・「案1を使う」「案2を使う」「元の演出に戻す」：RaceManagerのIntroを差し替える。
+// ・「案1を使う」「案2を使う」「元の演出に戻す」：RaceManagerのIntroを差し替え、使わない演出のオブジェクトをOFFにする（勝手に再生されないように）。
 // シーンは保存しない（変更を確かめてから自分で保存する）。
 public static class RaceIntroSetupMenu
 {
@@ -16,6 +16,8 @@ public static class RaceIntroSetupMenu
     private const string PrefabFolder = "Assets/Deverop/AT_Kawamata/RaceIntro/Prefab";
     private const string RearPrefabPath = PrefabFolder + "/RaceIntro_Rear.prefab";
     private const string FrontPrefabPath = PrefabFolder + "/RaceIntro_Front.prefab";
+    private const string BlinkMaterialPath = "Assets/Deverop/AT_Kawamata/RaceIntro/Material/RaceIntroBlink.mat";
+    private const string BlinkShaderName = "RaceIntro/Blink";
     private const string CinematicCameraTag = "CinematicCamera";
 
     // 暗転の描画順。レース中のUI（最大110）より手前、ポーズメニュー（200）より奥。
@@ -55,7 +57,7 @@ public static class RaceIntroSetupMenu
         Debug.Log($"RaceIntroSetupMenu: 2案を置きました（床の高さ {(hasFloor ? floorHeight.ToString("F2") : "測れなかったため変更なし")}）。使う案はTools/RaceIntroから選んでください");
     }
 
-    [MenuItem(MenuRoot + "案1を使う（後ろから）", priority = 40)]
+    [MenuItem(MenuRoot + "案1を使う（後ろから・まばたき）", priority = 40)]
     public static void UseRear()
     {
         UseIntro(Object.FindFirstObjectByType<RearViewRaceIntro>(FindObjectsInactive.Include));
@@ -107,8 +109,22 @@ public static class RaceIntroSetupMenu
         var serialized = new SerializedObject(raceManager);
         serialized.FindProperty("_intro").objectReferenceValue = intro;
         serialized.ApplyModifiedProperties();
+        SetIntroActive(Object.FindFirstObjectByType<RearViewRaceIntro>(FindObjectsInactive.Include), intro);
+        SetIntroActive(Object.FindFirstObjectByType<FrontViewRaceIntro>(FindObjectsInactive.Include), intro);
+        SetIntroActive(Object.FindFirstObjectByType<TimelineRaceIntro>(FindObjectsInactive.Include), intro);
         EditorSceneManager.MarkSceneDirty(raceManager.gameObject.scene);
         Debug.Log($"RaceIntroSetupMenu: スタートの演出を {intro.GetType().Name} にしました（シーンは未保存）", intro);
+    }
+
+    private static void SetIntroActive(MonoBehaviour target, MonoBehaviour usedIntro)
+    {
+        if (target == null)
+        {
+            return;
+        }
+
+        Undo.RecordObject(target.gameObject, "スタートの演出を切り替え");
+        target.gameObject.SetActive(target == usedIntro);
     }
 
     private static void Place<T>(string prefabPath, RaceManager raceManager, Camera gameplayCamera, bool hasFloor, float floorHeight) where T : RaceIntroBase
@@ -150,6 +166,11 @@ public static class RaceIntroSetupMenu
             var serialized = new SerializedObject(intro);
             serialized.FindProperty("_introCamera").objectReferenceValue = CreateCamera(root.transform);
 
+            if (intro is RearViewRaceIntro)
+            {
+                serialized.FindProperty("_blink").objectReferenceValue = CreateBlink(root.transform);
+            }
+
             if (intro is FrontViewRaceIntro)
             {
                 serialized.FindProperty("_fade").objectReferenceValue = CreateFade(root.transform);
@@ -181,23 +202,51 @@ public static class RaceIntroSetupMenu
         return camera;
     }
 
-    private static RaceIntroFade CreateFade(Transform parent)
+    internal static RaceIntroBlink CreateBlink(Transform parent)
     {
-        var canvasObject = new GameObject("FadeCanvas", typeof(Canvas), typeof(CanvasGroup), typeof(RaceIntroFade));
+        var canvasObject = new GameObject("BlinkCanvas", typeof(Canvas), typeof(RaceIntroBlink));
         canvasObject.transform.SetParent(parent, false);
+        Canvas canvas = SetUpFadeCanvas(canvasObject);
+        Image image = CreateFullScreenImage(canvasObject.transform, "Eyelid");
+        Material material = LoadOrCreateBlinkMaterial();
+        image.material = material;
 
+        var blink = canvasObject.GetComponent<RaceIntroBlink>();
+        var serialized = new SerializedObject(blink);
+        serialized.FindProperty("_canvas").objectReferenceValue = canvas;
+        serialized.FindProperty("_image").objectReferenceValue = image;
+        serialized.FindProperty("_material").objectReferenceValue = material;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+        return blink;
+    }
+
+    private static Material LoadOrCreateBlinkMaterial()
+    {
+        var material = AssetDatabase.LoadAssetAtPath<Material>(BlinkMaterialPath);
+        if (material == null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(BlinkMaterialPath));
+            AssetDatabase.Refresh();
+            material = new Material(Shader.Find(BlinkShaderName));
+            AssetDatabase.CreateAsset(material, BlinkMaterialPath);
+        }
+
+        return material;
+    }
+
+    private static Canvas SetUpFadeCanvas(GameObject canvasObject)
+    {
         var canvas = canvasObject.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = FadeSortingOrder;
         canvas.enabled = false;
+        return canvas;
+    }
 
-        var canvasGroup = canvasObject.GetComponent<CanvasGroup>();
-        canvasGroup.alpha = 0f;
-        canvasGroup.interactable = false;
-        canvasGroup.blocksRaycasts = false;
-
-        var imageObject = new GameObject("Black", typeof(Image));
-        imageObject.transform.SetParent(canvasObject.transform, false);
+    private static Image CreateFullScreenImage(Transform parent, string imageName)
+    {
+        var imageObject = new GameObject(imageName, typeof(Image));
+        imageObject.transform.SetParent(parent, false);
         var image = imageObject.GetComponent<Image>();
         image.color = Color.black;
         image.raycastTarget = false;
@@ -205,6 +254,21 @@ public static class RaceIntroSetupMenu
         image.rectTransform.anchorMax = Vector2.one;
         image.rectTransform.offsetMin = Vector2.zero;
         image.rectTransform.offsetMax = Vector2.zero;
+        return image;
+    }
+
+    private static RaceIntroFade CreateFade(Transform parent)
+    {
+        var canvasObject = new GameObject("FadeCanvas", typeof(Canvas), typeof(CanvasGroup), typeof(RaceIntroFade));
+        canvasObject.transform.SetParent(parent, false);
+        Canvas canvas = SetUpFadeCanvas(canvasObject);
+
+        var canvasGroup = canvasObject.GetComponent<CanvasGroup>();
+        canvasGroup.alpha = 0f;
+        canvasGroup.interactable = false;
+        canvasGroup.blocksRaycasts = false;
+
+        CreateFullScreenImage(canvasObject.transform, "Black");
 
         var fade = canvasObject.GetComponent<RaceIntroFade>();
         var serialized = new SerializedObject(fade);
