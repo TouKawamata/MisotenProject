@@ -457,6 +457,7 @@ GameObject:
   - component: {fileID: 8838372988771501002}
   - component: {fileID: 5760574230758222512}
   - component: {fileID: 3321507433983261822}
+  - component: {fileID: 5589986634672540208}
   m_Layer: 0
   m_Name: HelmetHUD
   m_TagString: Untagged
@@ -554,6 +555,51 @@ MonoBehaviour:
   _charInterval: 0.035
   _scrambleDuration: 0.12
   _textHold: 0.7
+  _textFadeDuration: 0.3
+--- !u!114 &5589986634672540208
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8816977737277502719}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7f1c6e004daa77a409c364135a258638, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::HudPartBoot
+  _hudBoot: {fileID: 0}
+  _minDelayAfterHud: 0.3
+  _bootAmmo: 1
+  _bootMinimap: 1
+  _flickerDuration: 0.5
+  _moveDuration: 0.45
+  _ammoStartScale: 1.2
+  _minimapStartOffset: 40
+  _ghostDuration: 0.4
+  _ghostOffset: 10
+  _ghostJitter: 6
+  _ghostAlpha: 0.6
+  _ghostColorA: {r: 1, g: 0.25, b: 0.35, a: 1}
+  _ghostColorB: {r: 0.25, g: 0.9, b: 1, a: 1}
+  _scanDuration: 0.6
+  _scanAlpha: 1
+  _scanColor: {r: 0.6, g: 0.95, b: 1, a: 1}
+  _scanShader: {fileID: 4800000, guid: ea992c3f720340ba8817c4ab0f217313, type: 3}
+  _showText: 1
+  _ammoText: WEAPON ONLINE
+  _ammoTextOffset: {x: 0, y: 16}
+  _minimapText: NAV ONLINE
+  _minimapTextOffset: {x: 0, y: 170}
+  _font: {fileID: 0}
+  _fontSize: 22
+  _characterSpacing: 16
+  _textColor: {r: 0.6, g: 0.95, b: 1, a: 1}
+  _textSortingOrder: 125
+  _textStart: 0.15
+  _charInterval: 0.03
+  _scrambleDuration: 0.1
+  _textHold: 0.8
   _textFadeDuration: 0.3
 --- !u!1001 &52681492212267819
 PrefabInstance:
