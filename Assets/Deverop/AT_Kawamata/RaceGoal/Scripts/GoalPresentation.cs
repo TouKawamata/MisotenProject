@@ -88,6 +88,9 @@ public sealed class GoalPresentation : MonoBehaviour
     private bool _isUiHidden;
     private Coroutine _exitCoroutine;
 
+    // 演出が終わり、画面を閉じてリザルトへ移り始めるとき（BGMのフェードアウトなど）。
+    public event Action Exiting;
+
     private void OnEnable()
     {
         if (_raceManager == null)
@@ -398,6 +401,8 @@ public sealed class GoalPresentation : MonoBehaviour
         {
             yield return new WaitForSeconds(delay);
         }
+
+        Exiting?.Invoke();
 
         // 画面を閉じる演出。最後のポーズとカメラは、シーンが変わるまで保たれる。
         var transition = FindFirstObjectByType<RaceResultTransition>();
