@@ -205,7 +205,6 @@ public sealed class GrainNoiseEffect : MonoBehaviour
     {
         _intensity = Mathf.Clamp01(value);
 
-        Debug.Log($"Grain Intensity = {_intensity}");
 
         Shader.SetGlobalFloat(
             IntensityId,
