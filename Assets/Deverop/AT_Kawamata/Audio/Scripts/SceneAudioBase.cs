@@ -62,6 +62,17 @@ public abstract class SceneAudioBase : MonoBehaviour
         AudioManager.Instance.PlaySE(clipName);
     }
 
+    // delay秒後に鳴らす（演出の始まりに合わせるときなど）。
+    protected static void PlaySE(string clipName, float delay)
+    {
+        if (string.IsNullOrEmpty(clipName) || AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        AudioManager.Instance.PlaySE(clipName, delay: delay);
+    }
+
     // 指定位置で鳴らす（3D。離れるほど小さくなる）。
     protected static void PlaySE3D(string clipName, Vector3 position)
     {
