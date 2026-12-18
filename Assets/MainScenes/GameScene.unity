@@ -2506,6 +2506,10 @@ PrefabInstance:
       value: 55
       objectReference: {fileID: 0}
     - target: {fileID: 8756840907341471194, guid: e0bb56c69e401944bb29f2cd282f3331, type: 3}
+      propertyPath: _backgroundBlur.FocalLength
+      value: 35
+      objectReference: {fileID: 0}
+    - target: {fileID: 8756840907341471194, guid: e0bb56c69e401944bb29f2cd282f3331, type: 3}
       propertyPath: _cameraSettings.ShakeDamping
       value: 5
       objectReference: {fileID: 0}
