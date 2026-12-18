@@ -54,8 +54,10 @@ public sealed class ResultAudio : SceneAudioBase
         StartCoroutine(PlayCrowdAfterDelay());
     }
 
-    private void OnDestroy()
+    protected override void OnDestroy()
     {
+        base.OnDestroy();
+
         // AudioManagerは次のシーンにも残るので、長い観客の音がタイトルまで続かないよう止める。
         StopSE(_playingCrowdSE);
 
@@ -95,5 +97,6 @@ public sealed class ResultAudio : SceneAudioBase
     private void OnLoading()
     {
         PlaySE(_decideSE);
+        StopBGM(_sceneLoader.LoadDelay);
     }
 }

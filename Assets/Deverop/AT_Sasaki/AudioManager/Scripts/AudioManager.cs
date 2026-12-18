@@ -205,15 +205,40 @@ public class AudioManager : MonoBehaviour
         return true;
     }
 
-    // BGM をフェードアウトして停止する（fadeDuration = 0 で即停止）
+    // BGM をフェードアウトして停止する。
+    // fadeDuration = 0 なら、フェードアウト中のものも含めてすべて即停止する（シーンを移るときに曲を残さないため）
     public void StopBGM(float fadeDuration = 1f)
     {
+        if (fadeDuration <= 0f)
+        {
+            StopAllBgmImmediately();
+            return;
+        }
+
         if (m_currentBgmIndex < 0)
         {
             return;
         }
 
         StartBgmFade(m_currentBgmIndex, 0f, fadeDuration);
+        m_currentBgmIndex = -1;
+    }
+
+    private void StopAllBgmImmediately()
+    {
+        for (int i = 0; i < BgmSourceCount; i++)
+        {
+            StopBgmFade(i);
+            m_bgmFadeVolumes[i] = 0f;
+
+            AudioSource source = m_bgmSources[i];
+            if (source != null)
+            {
+                source.Stop();
+                source.clip = null;
+            }
+        }
+
         m_currentBgmIndex = -1;
     }
 

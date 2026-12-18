@@ -28,17 +28,19 @@ MonoBehaviour:
     boostHeightRatio: 0.45
     boostHeightToleranceRatio: 0.25
     boostHorizontalToleranceRatio: 0.3
+    shieldArm: 1
     chestHeightOffsetRatio: 0.15
     shieldHeightToleranceRatio: 0.3
     shieldForearmLevelToleranceRatio: 0.3
     shieldInwardMarginRatio: 0.1
     shieldMinForearmRatio: 0.3
-    jammerWristRadiusRatio: 0.35
-    jammerElbowRadiusRatio: 0.3
-    jammerMaxForearmRatio: 0.25
+    jammerArm: 0
+    jammerWristRadiusRatio: 0.45
+    jammerElbowRadiusRatio: 0.4
+    jammerMaxForearmRatio: 0.35
     jammerUseDepth: 1
-    jammerDepthRatio: 0.2
-    jammerMinVisibility: 0.3
+    jammerDepthRatio: 0.12
+    jammerMinVisibility: 0.2
     jammerHoldTime: 0.08
     jammerReleaseTime: 0.15
     minVisibility: 0.5

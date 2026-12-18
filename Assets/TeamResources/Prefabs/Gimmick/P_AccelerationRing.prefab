@@ -98,7 +98,7 @@ MonoBehaviour:
   _startSlowing: 0
   _revertDelay: 5
   _switchTag: Untagged
-  _extraSpeed: 35
+  _extraSpeed: 50
   _slowMultiplier: 0.3
   _lockBoostWhileSlowed: 1
   _duration: 1

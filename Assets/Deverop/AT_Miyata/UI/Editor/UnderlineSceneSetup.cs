@@ -5,7 +5,6 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // 開いているシーンに、画面下端のアンダーライン（UI_underline）を作る。
-// スタート（カウントダウン終了）後に表示されるよう ShowAfterRaceStart を付ける。
 public static class UnderlineSceneSetup
 {
     private const string SpritePath = "Assets/Deverop/AT_Miyata/UI/Textures/UI_underline.PNG";
@@ -62,10 +61,6 @@ public static class UnderlineSceneSetup
         image.raycastTarget = false;
         image.SetNativeSize();
 
-        ShowAfterRaceStart show = go.AddComponent<ShowAfterRaceStart>();
-        SerializedObject showSo = new SerializedObject(show);
-        showSo.FindProperty("_raceManager").objectReferenceValue = raceManager;
-        showSo.ApplyModifiedPropertiesWithoutUndo();
 
         Selection.activeGameObject = go;
         EditorSceneManager.MarkSceneDirty(go.scene);

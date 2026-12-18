@@ -50,6 +50,20 @@ public sealed class RacerLaunchMotion
     // 今の見た目の位置。
     public Vector3 Position => _character.position;
 
+    // キャラクターモデルの中から、名前でボーンを探す（無ければnull）。
+    public Transform FindBone(string boneName)
+    {
+        foreach (Transform bone in _character.GetComponentsInChildren<Transform>(true))
+        {
+            if (bone.name == boneName)
+            {
+                return bone;
+            }
+        }
+
+        return null;
+    }
+
     // スタート位置に着いたときの、見た目の位置・向き。
     public Vector3 GridPosition => _character.parent != null ? _character.parent.TransformPoint(_restLocalPosition) : _restLocalPosition;
 

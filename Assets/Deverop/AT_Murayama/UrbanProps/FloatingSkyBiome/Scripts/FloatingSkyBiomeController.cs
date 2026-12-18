@@ -582,7 +582,6 @@ public class FloatingSkyBiomeController : MonoBehaviour
         List<Vector2> uvs   = new List<Vector2>();
         List<int> tris      = new List<int>();
 
-        int latStart = 0;
         int latEnd = (style == DomeStyle.FullSphere) ? latSegments : latSegments / 2;
 
         for (int lat = 0; lat <= latEnd; lat++)

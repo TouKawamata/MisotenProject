@@ -116,6 +116,9 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
 
     public bool IsStunned => _stun.IsStunned;
 
+    // ゴールしたか（ゴール後は入力を無視し、妨害弾の発射台のTickも止まる）。
+    public bool IsFinished => _isFinished;
+
     // スタンが解けるまでの残り秒数。スタン中でなければ0。
     public float StunRemainingTime => _stun.StunRemainingTime;
 

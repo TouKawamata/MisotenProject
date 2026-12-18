@@ -1,0 +1,59 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4c554ac024daebd4883f966083f261c6, type: 3}
+  m_Name: "\u30AF\u30EA\u30FC\u30F3\u8FD1\u672A\u6765"
+  m_EditorClassIdentifier: Assembly-CSharp::CityRoadStyle
+  _ringRoadWidth: 36
+  _ringSidewalkWidth: 6
+  _ringLanesPerSide: 2
+  _ringLaneWidth: 7
+  _ringMedianWidth: 6
+  _radialRoadWidth: 18
+  _radialSidewalkWidth: 4
+  _radialLanesPerSide: 1
+  _radialLaneWidth: 7
+  _radialMedianWidth: 2
+  _tileLength: 16
+  _asphalt: {r: 0.20784314, g: 0.23137255, b: 0.25882354, a: 1}
+  _laneLine: {r: 1, g: 1, b: 1, a: 1}
+  _edgeLine: {r: 1, g: 1, b: 1, a: 1}
+  _centerLine: {r: 1, g: 0.7921569, b: 0.18039216, a: 1}
+  _median: {r: 0.20784314, g: 0.4509804, b: 0.24313726, a: 1}
+  _sidewalk: {r: 0.7254902, g: 0.7607843, b: 0.7921569, a: 1}
+  _green: {r: 0.3529412, g: 0.59607846, b: 0.29803923, a: 1}
+  _hasPath: 0
+  _pathColor: {r: 0.8666667, g: 0.83137256, b: 0.68235296, a: 1}
+  _emissionColor: {r: 1, g: 1, b: 1, a: 1}
+  _emissionStrength: 0
+  _glowEdge: 0
+  _trees:
+  - {fileID: 8052074379008757434, guid: d48ef5fbece4a6b4eae31a4ff55ecd84, type: 3}
+  - {fileID: 6965443318271908536, guid: 8aec1c09565c4c1489f73194b6cc605e, type: 3}
+  - {fileID: 1380920951309286473, guid: 51ddd95a7f4f08f47ab569df30d1e02b, type: 3}
+  - {fileID: 1412666676570558653, guid: 08a644d488902a94d9f0244d6f0cf6ba, type: 3}
+  - {fileID: 5513343965389706883, guid: f4cfecebe5a1f9143a527b69d1c7db45, type: 3}
+  - {fileID: 9213662837525219113, guid: c582896265a2f4046a080fc6eb2a04c3, type: 3}
+  - {fileID: 3049215842961053228, guid: bf25dc42cd0adca48b32d841ad399f4e, type: 3}
+  - {fileID: 8107081020237440284, guid: 2c91e619520b2c4488bffa4711f1e602, type: 3}
+  - {fileID: 7092536814840361811, guid: 93e2d23148ef83c4da6992ff5eff4bd8, type: 3}
+  - {fileID: 1986304401667801023, guid: dd9226cbd9f85f349a0b76660a1be283, type: 3}
+  - {fileID: 5215041126125492595, guid: 16c7152ed049f754caed800cd779d031, type: 3}
+  - {fileID: 8495230469322856226, guid: f4cf693241b5cb04e9be71f3888d7237, type: 3}
+  - {fileID: 6706761566232520250, guid: 29d1e644745abad4e9d26e4ffb9f8faf, type: 3}
+  - {fileID: 4003573444529136127, guid: 20b962cb67ecb5a4fb9d04f7f7ca9998, type: 3}
+  - {fileID: 1320867406753785324, guid: 06cb4696cfd45db49a1601e7f86176b6, type: 3}
+  - {fileID: 1029090087708141453, guid: af9f444800d711a43a5ac13961cd237f, type: 3}
+  - {fileID: 5983621188396975295, guid: fdeb7c5bd61f34d4793c35a3dfb250cb, type: 3}
+  _rows: 1
+  _spacing: 40
+  _rowInset: 6
+  _parkSpacing: 30

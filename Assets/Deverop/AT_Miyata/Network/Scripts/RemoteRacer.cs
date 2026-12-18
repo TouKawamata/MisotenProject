@@ -107,6 +107,8 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
     private BoostFlameView[] _flameViews = new BoostFlameView[0];
     private CharacterElectricityPreview[] _electricities = new CharacterElectricityPreview[0];
     private TackleEffect _boostEffect;
+    private RacerAnimationController _animation;
+    private bool _hasRaceStarted;
 
     // 見た目に出している状態（変わったときだけ動かす）。
     private bool _shownBoosting;
@@ -186,6 +188,15 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
         _data = data;
     }
 
+    // 相手が妨害弾を撃ち始めた（相手のPCから届いた）。体の攻撃モーションを再生する。
+    public void PlayJammerFire()
+    {
+        if (_animation != null)
+        {
+            _animation.TriggerFire();
+        }
+    }
+
     // 相手がシールドで防いだ（相手のPCから届いた）。
     public void PlayShieldBlocked()
     {
@@ -216,6 +227,8 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
 
     private void Update()
     {
+        UpdateAnimation();
+
         NetworkSession session = NetworkSession.Current;
         if (session == null || !NetworkRacerIds.IsValid(_racerId))
         {
@@ -576,6 +589,27 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
         }
     }
 
+    // 体のモーション。RacerAnimationControllerは状態をRacerManagerBaseから読むが、代役では外してあるので、届いた状態を代わりに渡す。
+    // 一度レースが始まったら、ポーズから再開するカウントダウンではスタート前の姿勢に戻さない（RacerAnimationControllerと同じ）。
+    private void UpdateAnimation()
+    {
+        if (_animation == null)
+        {
+            return;
+        }
+
+        RaceManager raceManager = _animation.RaceManager;
+        if (raceManager != null && (raceManager.State == ERaceState.Racing || raceManager.State == ERaceState.Finished))
+        {
+            _hasRaceStarted = true;
+        }
+
+        _animation.ManualIsRacing = _hasRaceStarted;
+        _animation.ManualIsBoosting = _current.IsBoosting;
+        _animation.ManualIsShielding = _current.IsShielding;
+        _animation.ManualIsStunned = _current.IsStunned;
+    }
+
     // CpuBoostTackleEffectと同じく、初めてブーストしたときに作り、あとは表示を切り替える。
     private void SetBoostEffectVisible(bool isVisible)
     {
@@ -697,6 +731,13 @@ public class RemoteRacer : MonoBehaviour, IRacer, IRacerContactBody, IBoostHitRe
 
         _flameViews = visual.GetComponentsInChildren<BoostFlameView>(true);
         _electricities = visual.GetComponentsInChildren<CharacterElectricityPreview>(true);
+
+        // 状態はUpdateAnimationで渡す（RacerAnimationControllerが起動する前に切り替えておく）。
+        _animation = visual.GetComponentInChildren<RacerAnimationController>(true);
+        if (_animation != null)
+        {
+            _animation.UseManualTestOverride = true;
+        }
     }
 
     // 体のCollider：見た目の一番上のCollider（RacerManagerBaseと同じ）。無ければ、shild_01以外で最初のTriggerでないCollider。

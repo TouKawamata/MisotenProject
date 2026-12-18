@@ -125,6 +125,12 @@ namespace AT_Murayama.PlayerAnimation.Editor
 
                 string fileNameLower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
 
+                // 1人称の腕だけのモーション（Attack_arm / Guard_arm）は体には使わないため、最適化・自動割当の対象外にする
+                if (fileNameLower.EndsWith("_arm", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 if (applyImporterChanges)
                 {
                     ModelImporter importer = AssetImporter.GetAtPath(path) as ModelImporter;

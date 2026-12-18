@@ -83,4 +83,7 @@ public enum ENetworkRacerEvent : byte
 {
     // シールドで防いだ（シールドが砕ける）。
     ShieldBlocked = 0,
+
+    // 妨害弾を撃ち始めた（体の攻撃モーションを始める。弾はこの後、JammerProfileのFire Delay秒後に出て、別に届く）。
+    JammerFireStarted = 1,
 }

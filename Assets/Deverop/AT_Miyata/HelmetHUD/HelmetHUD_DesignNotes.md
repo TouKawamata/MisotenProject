@@ -31,6 +31,10 @@ Reference/                              参考画像（アイアンマンのゲ�
 Shaders/HelmetHudComposite.shader       RT を画面に重ねる（HelmetHud/Composite）。HUD 全体の加工はここに足す
 Rendering/HelmetHud_Renderer.asset      HUD カメラ用の Renderer（Feature なし、Forward）
 Scenes/HelmetHUD_Test.unity             確認用。MainScenes/GameScene のコピー（2026-12-10）。RaceHUD を HelmetHUD.prefab に置き換えたもの
+Scripts/HelmetHudBoot.cs                起動アニメ。HelmetHUD.prefab の一番上（HelmetHudRig と同じ GameObject）
+Scripts/HudPartBoot.cs                  ミニマップ・残弾表示の起動アニメ。HelmetHUD.prefab の一番上
+Scripts/HudBootUtil.cs                  起動アニメの小物（点滅の形・文字の出し方など）
+Shaders/HudPartScan.shader              HudPartBoot の横縞（HelmetHud/PartScan）。.meta の GUID は手で付けた（ea992c3f…、ビルダーが使う）
 Scripts/HudRingLayer.cs                 円の飾り1枚（uGUI の Graphic）
 Scripts/HudRingStack.cs                 円の組の入れ物。全体の傾き・奥行き・速さの倍率
 Shaders/HudRingLayer.shader             円を描く（HelmetHud/RingLayer）
@@ -138,6 +142,66 @@ BoostHUD・ShieldHUD の Prefab（`AT_Miyata/UI/Prefabs/`）に直接入れた�
 - 見え方：HUD 専用カメラの透視で、z = -600 は約 1.4 倍に大きく見え、縁が画面の外に出る。z = 0 で画面にぴったり収まる。
 - 置き場所は相談中：HelmetHUD.prefab の RaceHUD の下に入れれば、ほかのシーンでも使える（シーンの SieldTex を Prefab に Apply する）。
 
+## 前方の敵の表示（照準。2026-12-15）
+- **ユーザーの希望**：ジャマー弾が飛んでいく敵をロックオンしつつ、前方の敵の位置を見せる。後ろの敵は出さない。離れすぎたら消す。照準は四角。
+- **決めたこと（ユーザーに確認済み。すべておすすめの案）**：
+  - 狙う相手は弾と同じ決め方。`JammerLauncher`（川俣さんのファイル）に読むだけの `PeekRacerTarget`・`PeekRingTarget` を足した（中身は private の `FindRacerTarget`・`FindRingTarget` を呼ぶだけ。ユーザーが承認・川俣さんの許可済み）。
+  - 狙う相手が前にいて画面の外なら、画面の端に三角と距離を出す。
+  - リングを狙う弾（RingSwap）を選んでいるときは、照準を狙う加速リングに出す（文字は RING）。敵には小さい印だけ。
+  - Max Distance 150m（120m から薄くする）。
+- **見た目**：
+  - ロックオン：四隅のカギ括弧（3px）・内側の細い四角（1px、半透明、呼吸）・四辺の短い線・真ん中の点・左上に LOCK・右下に距離。オレンジ。大きさは下の「大きさと位置」。
+  - 動き：ロックしたとき 2倍・45度から 0.2秒で縮んで決まり、一度白く光る。相手が変わったら 0.15秒で滑って移り、移った先でロックの動き。弾を構えている間（`IsFirePending`）は赤で 1秒に6回点滅、四隅が 0.85倍に寄る。いなくなったら広がりながら 0.15秒で消える。
+  - **大きさと位置（2026-12-15、ユーザーの希望：近いときは敵を囲うほど大きく・位置をもう少し上に）**：
+    - 照準の1辺は、`World Size`（3.5m）の物がその奥行きで画面に見える大きさ（メインカメラの画角から計算）。`Min Size` 48px～`Max Size` 320px に収める。線の太さ・文字の大きさは変えない。相手が変わったときは、大きさも滑って変わる。
+    - 狙う点は、敵の原点（足もと）から敵の上向きに `Aim Height`（2m）上げた点（Player.prefab の本体のコライダーの中心が約 2.1m 上のため）。ほかの敵の印も同じ。リングには使わない。
+    - ほかの敵の印は今までどおり（28px、20m～150m で 1～0.6 倍）。
+  - ほかの前方の敵：四隅のカギ括弧だけ（28px・2px・水色 60%）。画面の中にいるときだけ。
+- **作り**（`Scripts/`）：
+  - `HudTargetTracker`：RaceHUD の一番最初の子 `HudTargets`（画面いっぱい）に付ける。敵は `RaceManager.Racers`、自分は `PlayerData`、弾は `RacerManagerBase.JammerLauncher`。メインカメラの Viewport の位置を、そのまま Canvas の中の位置にする（中央が 0）。レース中（Racing）・自分がゴールしていないときだけ。見た目の値はすべてここの Inspector（Lock On・Others）。
+  - `HudLockOnReticle`：ロックオンの照準と端の三角。部品は再生中に作る（編集中は何も出ない）。
+  - `HudSquareReticle`：四角い部品を描く Graphic（カギ括弧・枠・四辺の線・点・三角）。標準の UI シェーダー。線の下に薄いにじみを敷く。
+  - 慣性のずれ・中央を向く傾きはかけない。壁越しでも出す。
+- **Prefab への入れ方**：`Tools/HelmetHUD/HelmetHUD に前方の敵の表示を足す`（今の HelmetHUD.prefab を作り直さずに足す）。`HelmetHUD の Prefab を作る` でも入る。
+
+## 起動アニメ（2026-12-17）
+- **ユーザーの希望**：シーン遷移の後、三人称から一人称へ移る直前に一瞬暗くなり、一人称になったら明るくなって、HUD の起動アニメが始まる。
+- **決めたこと（ユーザーに確認済み）**：
+  - 暗くなる・明るくなるのは、川俣さんのスタート演出（`RaceIntro_Rear` / `RearViewRaceIntro`）の**今のまばたきをそのまま使う**（0.1秒で閉じる → 閉じきった瞬間に Main カメラ（一人称）へ切り替え → 0.18秒で開く → 0.5秒後にカウントダウン）。川俣さんのファイルは変えない。
+  - 三人称の演出中は HUD を**隠す**。
+  - 起動アニメは「電源が入る（横の光の線）」「ちらつき・ノイズ」「円・ゲージが順に立ち上がる」「起動の文字」の4つ全部。
+- **始めるきっかけ**（`HelmetHudBoot`。再生中だけ）：
+  - 演出には「一人称になった」イベントがないので、**一人称のカメラ（MainCamera のタグ）が OFF → ON になった瞬間**を見張る。スキップしても ON になるので同じ。`Start Delay` 0.05 秒後に始める。
+  - `RaceManager.State` が Ready でなくなったら（演出が失敗した・ないときのカウントダウン）、すぐ始める。
+  - 演出がないシーン（`RaceManager.Intro` が空）では、画面トランジション（`ScreenTransition.FindBeforeReveal()`）が明けてから `No Intro Delay` 0.3 秒後。RaceManager がなければすぐ。
+  - 確認用：コンポーネントの右クリック「起動アニメを再生」で、再生中いつでも最初から。
+- **流れ**（起動の始めからの秒数。全体で約 1.9 秒。カウントダウンの「3」は約 0.7 秒で出る）：
+  1. 電源（合成シェーダー `_BootOpen`・`_BootLineWidth`・`_BootLine`）：光の線が真ん中から横へ伸びる 0.12 秒 → 上下に開く 0.22 秒 → 線が消える 0.3 秒。
+  2. ちらつき（`_BootAlpha`・`_BootGlitch`・`_BootScan`）：明滅 0.8 秒（24回/秒で、ときどき暗く。だんだん減る）、帯のずれ＋色ずれ 0.6 秒、横縞 1 秒。
+  3. 円：組ごとに**奥（Depth が大きい）から順に** 0.2 秒から 0.08 秒おき。1枚 0.45 秒で、点いたり消えたり（`FlickerIn`）しながら 1.3 倍から縮み、ふだんの回転に 240 度を足して速く回ってから落ち着く。一番手前の円の次に、手前の面（UI_ring・ゲージ・アイコン。CanvasGroup を借りる）が 0.3 秒で出る。ゲージは 0.6 秒から 0.5 秒で 0 → 今の量。
+  4. 文字 `SYSTEM ONLINE`：0.35 秒から 1文字 0.035 秒おき、でたらめな文字から 0.12 秒で決まる。0.7 秒残し、0.3 秒でちらつきながら消える。位置は (0, -240)（カウントダウンの数字と重ならないように）。RaceHUD の Canvas の最後の子に再生中に作る（HUD と一緒に RT に入る）。
+- **作り**：
+  - `HelmetHudComposite.shader` に `_Boot～` を足した。初期値（Open 1・Line Width 1・Line 0・Alpha 1・Glitch 0・Scan 0）なら今までと同じ見た目。
+  - `HelmetHudRig` に `CompositeMaterial`（つないでいないときは null）と `Targets` を足した。
+  - `HudRingLayer` に `SpinSpeed`・`BootAlpha`・`BootSpinOffset`（再生中だけ効く）を足した。
+  - ゲージ：`ChargeGaugeView` が毎フレーム入れた量に掛ける（`DefaultExecutionOrder(1000)` で後に動く）。入れていないフレームは前の量を使う（掛け算が積み重ならないように）。
+  - HelmetHudRig が OFF（RT を使っていない）ときは、1・2 の代わりに RaceHUD の CanvasGroup の濃さだけ変える。
+  - 終わったら、足した CanvasGroup を消し、円の大きさ・ゲージ・合成シェーダーの値を元に戻す。
+- **カウントダウンまで隠す仕組みを削除（2026-12-17、ユーザーの希望）**：`UI/Scripts/ShowAfterRaceStart.cs`（GO まで CanvasGroup の alpha を 0 にする）を消し、BoostHUD・ShieldHUD・UnderlineUI の Prefab と、それを付けていたメニュー（`ChargeGaugeSceneSetup`・`UnderlineSceneSetup`）から外した。CanvasGroup は残してある（alpha 1）。これで起動アニメの後、カウントダウン中もブースト・シールド・下線が出る。RaceHUD を使うすべてのシーンが同じになる。`RankImageView` の「GO まで順位を出さない」は残してある。
+- **Prefab への入れ方**：`Tools/HelmetHUD/HelmetHUD に起動アニメを足す（ミニマップ・残弾表示も）`（作り直さずに、ないもの〈HelmetHudBoot・HudPartBoot〉だけ一番上に足す）。`HelmetHUD の Prefab を作る` でも入る。
+- **ミニマップ・残弾表示（2026-12-17、ユーザーの希望）**：`HudPartBoot`。
+  - **決めたこと（ユーザーに確認済み）**：HUD 本体と一緒に起動する（カウントダウンから出す）。アニメは「点滅しながら出る」「大きさ・位置」「文字」「横縞・色ずれ」の全部。
+  - **他の人のファイルの変更（ユーザーの承認済み。お二人への連絡はユーザーが行う）**：どちらも「スタートのカウントダウン中も表示する」ようにした。再開のカウントダウン（ポーズからの復帰）は `State` が同じ Countdown なので、`IsResumeCountdownRunning` で分けて、今までどおりにした。
+    - 川俣さん `AT_Kawamata/UI/Scripts/JammerAmmoView.cs` の `GetLauncher`。
+    - 村山さん `AT_Murayama/Minimap/Scripts/CourseMinimapController.cs` の `ShouldShowInCurrentRaceState`（と `Hide Outside Racing` の説明文）。
+  - 相手は再生中に `FindFirstObjectByType` で探す（0.5 秒ごと）。表示が始まったら（残弾：JammerAmmoView の CanvasGroup の alpha が 1、ミニマップ：`ShouldShowInCurrentRaceState()`）、HUD 本体の `HelmetHudBoot.Elapsed` が `Min Delay After Hud`（0.3 秒）を過ぎていれば始める。それまでは隠す。
+  - 点滅：残弾の CanvasGroup は JammerAmmoView が毎フレーム入れるので使わず、その子（Panel・アイコン・数字。アイコンはあとから増える）ごとに CanvasGroup を足す。ミニマップは描いている Canvas（方式A `Minimap_UICanvas`／方式B `Minimap_ModeBOverlayCanvas`）に足す。方式B で `Bypass Post Effects In Mode B` が OFF（メインカメラに直接描く）だと点滅などはかからず、文字だけ出る。GameScene は ON。
+  - 動き：残弾は JammerAmmoView の localScale を 1.2 → 1。ミニマップは RawImage の anchoredPosition を画面の端の側へ 40px ずらしてから戻す（村山さんが入れ直したらそれを元にする）。
+  - 横縞・色ずれ：起動の始めに、部品を写した入れ物を3つ作る（赤・水色＝色を変えて左右にずらし、がたがた揺らす 0.4 秒／横縞＝`HudPartScan` のマテリアル 0.6 秒）。写しのスクリプトは OFF にするだけ（RequireComponent で消せないものがあるため）。文字（TMP）は横縞にしない。残弾の写しは始めの瞬間の姿で止まっている。ミニマップの写しは同じ RT なので動く。
+  - 文字：`WEAPON ONLINE`（残弾の部品の上の端の真ん中 + (0, 16)）、`NAV ONLINE`（ミニマップの真ん中 + (0, 170)）。自分で作る Overlay の Canvas（`HelmetHud_PartBootCanvas`、描画順 125、1920x1080 基準）に出す。方式B のミニマップの真ん中は、`MiniatureScreenOffset` と `GetModeBOverlayRenderFov` から計算した目安なので、ずれていたら `Minimap Text Offset` で合わせる。
+  - `HelmetHudBoot` の「起動アニメを再生」で、HudPartBoot も続けて再生し直す。HudPartBoot だけなら「部品の起動アニメを再生」。
+- **確かめる場所**：GameScene は HelmetHUD.prefab を使っていて、スタート演出（`RaceIntro_Rear`）も入っているので、GameScene をそのまま再生すればよい（シーンは変えない）。`HelmetHUD_Test` には演出がないので、トランジションの後に起動する。
+
 ## ヘルメットの縁（保留。2026-12-12 に作って外した）
 - **参考画像（`Reference/`）から拾ったもの**：左右の大きな C の字の弧（半分は画面の外。バイザーの丸みに沿う）、隅から中央へ向かう細い斜めの線、端ほど青っぽく少し暗い色づき（真っ黒ではない）、端の角ばった半透明パネル、上の方位の目盛り・端の小さな文字。
 - 一度「色づき（少し暗く＋青い光）」と「左右の大きな弧・隅の斜めの線」を作ったが、ユーザーの希望ですべて外した。理由は聞いていない。再開するときは、方向をユーザーと相談し直す。
@@ -152,11 +216,12 @@ BoostHUD・ShieldHUD の Prefab（`AT_Miyata/UI/Prefabs/`）に直接入れた�
 
 ## コンパイル確認（Unity を使わない）
 Git Bash で、リポジトリのどこからでも実行できる。`<scratchpad>` は一時フォルダに置き換える。
+TextMeshPro・ほかのメンバーのクラス（RaceManager など）を使うので、`Library/ScriptAssemblies` の DLL をすべて参照する（2026-12-17 に直した）。Assembly-CSharp.dll にも同じ名前のクラス（前にコンパイルしたもの）があるので、警告 0436 は消しておく。エディタのスクリプトも確かめるときは、`Editor/*.cs` を足し、`case` の除外を `Assembly-CSharp-Editor*)` にする。
 ```bash
 P=$(git rev-parse --show-toplevel); cd "$P"
 V=$(sed -n 's/^m_EditorVersion: //p' ProjectSettings/ProjectVersion.txt | tr -d '\r'); U="/c/Program Files/Unity/Hub/Editor/$V/Editor/Data"
-REFS=(); for d in "$U"/Managed/UnityEngine/*.dll Library/ScriptAssemblies/UnityEngine.UI.dll Library/ScriptAssemblies/Unity.RenderPipelines.Core.Runtime.dll Library/ScriptAssemblies/Unity.RenderPipelines.Universal.Runtime.dll; do REFS+=("-r:$d"); done
-"$U/NetCoreRuntime/dotnet.exe" "$U/DotNetSdkRoslyn/csc.dll" -nologo -langversion:9 -target:library -nostdlib -nowarn:1701,1702,0649 -out:"<scratchpad>/helmet.dll" -r:"$U/NetStandard/ref/2.1.0/netstandard.dll" "${REFS[@]}" Assets/Deverop/AT_Miyata/HelmetHUD/Scripts/*.cs && echo OK
+REFS=(); for d in "$U"/Managed/UnityEngine/*.dll Library/ScriptAssemblies/*.dll; do b=$(basename "$d"); case "$b" in *Editor*) continue;; esac; REFS+=("-r:$d"); done
+"$U/NetCoreRuntime/dotnet.exe" "$U/DotNetSdkRoslyn/csc.dll" -nologo -langversion:9 -target:library -nostdlib -nowarn:1701,1702,0649,0436 -out:"<scratchpad>/helmet.dll" -r:"$U/NetStandard/ref/2.1.0/netstandard.dll" "${REFS[@]}" Assets/Deverop/AT_Miyata/HelmetHUD/Scripts/*.cs && echo OK
 ```
 - シェーダーは Unity を開かないと確かめられない。新しいファイルは CRLF にそろえる（`sed -i 's/\r$//; s/$/\r/' ファイル`。Git Bash の `sed -i` は CRLF を消すので、編集のたびにかけ直す）。
 
@@ -181,6 +246,16 @@ REFS=(); for d in "$U"/Managed/UnityEngine/*.dll Library/ScriptAssemblies/UnityE
 - 2026-12-12：ユーザーが慣性のずれを確認し「いい感じ」。シールド発動の表示（HudShieldActiveDepth）を作った。C# のコンパイルは確認済み。ユーザーが Unity で確認し「これで大丈夫」。
 
 - 2026-12-12：ヘルメットの縁（段階1：縁の色づき〈ビネット＋青い光、合成シェーダー〉、段階2：バイザーの縁の線〈専用 Canvas に画面より大きな円を5枚＋隅の斜めの線〉）を作ったが、ユーザーの希望で**すべて外した**（コード・HelmetHUD.prefab の HelmetHud_Visor とも）。参考画像から拾った要素は「ヘルメットの縁（保留）」に残した。
+
+- 2026-12-15：前方の敵の表示（上の「前方の敵の表示」）を作った。`JammerLauncher.cs` に読むだけのメソッドを2つ足した。C#（実行時・エディタ）のコンパイルは確認済み。Unity での確認はまだ。
+  - 確かめること：メニューで足す → 再生して CPU を追う。照準が弾の狙う相手に出るか、相手が変わったときの動き、Q で構えたとき赤く点滅するか、カーブで画面の外のとき端の三角が出るか、後ろ・150m より遠い敵が出ないか、RingSwap を選んだときリングに出るか、HelmetHudRig を OFF にしても位置が合うか。
+  - オンライン対戦で相手が `RaceManager.Racers` に入っているかは未確認。
+- 2026-12-15：ユーザーの希望で、照準の大きさを敵を囲う大きさ（World Size 3.5m を画面に写した大きさ）に、位置を敵の上向きに 2m 上げた点に変えた。ユーザーが Unity で確認し「良い感じ」。
+- 2026-12-17：起動アニメ（上の「起動アニメ」）を作った。C#（実行時・エディタ）のコンパイルは確認済み。シェーダー・Unity での確認はまだ。
+  - 確かめること：メニュー `Tools/HelmetHUD/HelmetHUD に起動アニメを足す` → GameScene を再生。三人称の間 HUD が出ないか、まばたきが開くのに合わせて光の線 → 開く → ちらつき → 円が奥から順に回りながら出る → 手前の面・ゲージ → 文字、の順になるか。Space でスキップしても起動するか。終わった後、円の回転・ゲージ・シールドのひび割れがふだんどおりか。HelmetHudRig を OFF にしても起動するか（濃さだけ）。
+  - 合成シェーダーは Unity でまだコンパイルしていない。
+- 2026-12-17：`ShowAfterRaceStart` を削除した（上の「起動アニメ」）。ミニマップ・残弾表示の起動アニメ（HudPartBoot）を作り、JammerAmmoView・CourseMinimapController をカウントダウンから出すように変えた（承認済み）。C#（実行時・エディタ、変えた2つのファイルも）のコンパイルは確認済み。`HudPartScan.shader`・Unity での確認はまだ。
+  - 確かめること：メニューで足す → GameScene を再生。カウントダウンの始めに、残弾・ミニマップが点滅・赤と水色のずれ・横縞を伴って出るか、残弾が縮んで決まるか、ミニマップが横から戻るか、WEAPON ONLINE・NAV ONLINE の位置（特にミニマップ）、ポーズから戻るカウントダウンで今までどおりか、終わった後に残弾のアイコンの回転などが普段どおりか。
 
 ### 引き継ぎ（2026-12-12 時点）
 - **Unity でやること（次にユーザーに確認してもらう）**

@@ -66,6 +66,15 @@ public class HudRingLayer : MaskableGraphic
     /// <summary>軸に沿った奥行き（倍率を掛ける前）。プラスで奥</summary>
     public float Depth => _depth;
 
+    /// <summary>1秒あたりの回転角度（度）</summary>
+    public float SpinSpeed => _spinSpeed;
+
+    /// <summary>起動アニメ（HelmetHudBoot）が掛ける濃さ（0～1）。再生中だけ使う</summary>
+    public float BootAlpha { get; set; } = 1f;
+
+    /// <summary>起動アニメ（HelmetHudBoot）が足す回転（度）。再生中だけ使う</summary>
+    public float BootSpinOffset { get; set; }
+
     [Header("明滅")]
     [Tooltip("明滅の強さ（0で明滅しない）")]
     [SerializeField, Range(0f, 1f)] private float _pulseAmount = 0f;
@@ -140,7 +149,8 @@ public class HudRingLayer : MaskableGraphic
         bool animate = Application.isPlaying;
 
         // 傾けず、軸（親の Z 軸）まわりに回すだけ。軸の向きは HudRingStack が決める
-        Quaternion rotation = Quaternion.Euler(0f, 0f, _spinAngle);
+        float bootSpin = animate ? BootSpinOffset : 0f;
+        Quaternion rotation = Quaternion.Euler(0f, 0f, _spinAngle + bootSpin);
         if (rectTransform.localRotation != rotation)
         {
             rectTransform.localRotation = rotation;
@@ -159,6 +169,10 @@ public class HudRingLayer : MaskableGraphic
         {
             float wave = 0.5f + 0.5f * Mathf.Sin(_time * _pulseSpeed * Mathf.PI * 2f);
             alpha = 1f - _pulseAmount * wave;
+        }
+        if (animate)
+        {
+            alpha *= Mathf.Clamp01(BootAlpha);
         }
         if (canvasRenderer != null && !Mathf.Approximately(canvasRenderer.GetAlpha(), alpha))
         {

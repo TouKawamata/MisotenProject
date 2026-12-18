@@ -16,6 +16,7 @@ public static class HelmetHudPrefabBuilder
     private const string RaceHudGuid = "3a4418e54d58ad145a298145c78696f1";      // AT_Miyata/UI/Prefabs/RaceHUD.prefab
     private const string RingsGuid = "2e7757a3b33b46889628486c9edd35a0";        // AT_Miyata/HelmetHUD/Prefabs/HudRings_Charge.prefab
     private const string CompositeShaderGuid = "0c66136181f34ae6b8542127510e93d6"; // AT_Miyata/HelmetHUD/Shaders/HelmetHudComposite.shader
+    private const string PartScanShaderGuid = "ea992c3f720340ba8817c4ab0f217313";  // AT_Miyata/HelmetHUD/Shaders/HudPartScan.shader
     private const string HelmetHudFileName = "HelmetHUD.prefab";               // HudRings_Charge と同じフォルダに作る
 
     /// <summary>円の組を付ける UI（RaceHUD の中の名前）と、左右反転するか</summary>
@@ -116,6 +117,9 @@ public static class HelmetHudPrefabBuilder
                 rings.layer = target.gameObject.layer;
             }
 
+            // 前方の敵の表示
+            AddTargetTracker(raceHud);
+
             // 土台
             HelmetHudRig rig = root.AddComponent<HelmetHudRig>();
             SerializedObject rigObject = new SerializedObject(rig);
@@ -127,6 +131,10 @@ public static class HelmetHudPrefabBuilder
             rigObject.FindProperty("_compositeImage").objectReferenceValue = compositeImage;
             rigObject.FindProperty("_compositeShader").objectReferenceValue = compositeShader;
             rigObject.ApplyModifiedPropertiesWithoutUndo();
+
+            // 起動アニメ（再生中だけ動く）。HUD 本体と、ミニマップ・残弾表示
+            root.AddComponent<HelmetHudBoot>();
+            AddPartBoot(root);
 
             // ON の状態で保存する。ON にすると Rig・円の組が動き出すので、保存の直前に元へ戻す
             root.SetActive(true);
@@ -145,6 +153,134 @@ public static class HelmetHudPrefabBuilder
         {
             Object.DestroyImmediate(root);
         }
+    }
+
+    [MenuItem("Tools/HelmetHUD/HelmetHUD に前方の敵の表示を足す")]
+    private static void AddTargetTrackerToPrefab()
+    {
+        GameObject raceHudAsset = LoadByGuid<GameObject>(RaceHudGuid, "RaceHUD.prefab");
+        string path = GetHelmetHudPath();
+        if (raceHudAsset == null)
+        {
+            return;
+        }
+        if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+        {
+            EditorUtility.DisplayDialog("HelmetHUD", "先に「HelmetHUD の Prefab を作る」を実行してください。", "OK");
+            return;
+        }
+
+        // Prefab を作り直さずに、中の RaceHUD に足すだけ（Prefab の中で変えた値はそのまま）
+        GameObject root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            if (root.GetComponentInChildren<HudTargetTracker>(true) != null)
+            {
+                EditorUtility.DisplayDialog("HelmetHUD", "HelmetHUD にはもう前方の敵の表示（HudTargetTracker）があります。", "OK");
+                return;
+            }
+            GameObject raceHud = FindRaceHudIn(root, raceHudAsset);
+            if (raceHud == null)
+            {
+                Debug.LogError("[HelmetHUD] HelmetHUD の中に RaceHUD がありません。Prefab を作り直してください。");
+                return;
+            }
+
+            AddTargetTracker(raceHud);
+            HelmetHudSaveGuard.BeforeSave(root.scene);
+            PrefabUtility.SaveAsPrefabAsset(root, path, out bool success);
+            HelmetHudSaveGuard.AfterSave();
+            if (success)
+            {
+                Debug.Log($"[HelmetHUD] {path} の RaceHUD に HudTargets（前方の敵の表示）を足しました。");
+            }
+            else
+            {
+                Debug.LogError($"[HelmetHUD] {path} を保存できませんでした。");
+            }
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    [MenuItem("Tools/HelmetHUD/HelmetHUD に起動アニメを足す（ミニマップ・残弾表示も）")]
+    private static void AddBootToPrefab()
+    {
+        string path = GetHelmetHudPath();
+        if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+        {
+            EditorUtility.DisplayDialog("HelmetHUD", "先に「HelmetHUD の Prefab を作る」を実行してください。", "OK");
+            return;
+        }
+
+        // Prefab を作り直さずに、一番上に足すだけ（Prefab の中で変えた値はそのまま）
+        GameObject root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            // ないものだけ足す
+            List<string> added = new List<string>();
+            if (root.GetComponent<HelmetHudBoot>() == null)
+            {
+                root.AddComponent<HelmetHudBoot>();
+                added.Add("HelmetHudBoot（HUD 本体）");
+            }
+            if (root.GetComponent<HudPartBoot>() == null)
+            {
+                AddPartBoot(root);
+                added.Add("HudPartBoot（ミニマップ・残弾表示）");
+            }
+            if (added.Count == 0)
+            {
+                EditorUtility.DisplayDialog("HelmetHUD", "HelmetHUD にはもう起動アニメ（HelmetHudBoot・HudPartBoot）があります。", "OK");
+                return;
+            }
+
+            HelmetHudSaveGuard.BeforeSave(root.scene);
+            PrefabUtility.SaveAsPrefabAsset(root, path, out bool success);
+            HelmetHudSaveGuard.AfterSave();
+            if (success)
+            {
+                Debug.Log($"[HelmetHUD] {path} の一番上に {string.Join("・", added)} を足しました。");
+            }
+            else
+            {
+                Debug.LogError($"[HelmetHUD] {path} を保存できませんでした。");
+            }
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    /// <summary>ミニマップ・残弾表示の起動アニメを足し、横縞のシェーダーを入れる</summary>
+    private static void AddPartBoot(GameObject root)
+    {
+        HudPartBoot partBoot = root.AddComponent<HudPartBoot>();
+        Shader scanShader = LoadByGuid<Shader>(PartScanShaderGuid, "HudPartScan.shader");
+        if (scanShader != null)
+        {
+            SerializedObject serialized = new SerializedObject(partBoot);
+            serialized.FindProperty("_scanShader").objectReferenceValue = scanShader;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+    }
+
+    /// <summary>RaceHUD の一番最初の子に、画面いっぱいの HudTargets（HudTargetTracker）を置く。ほかの UI より奥に描く</summary>
+    private static void AddTargetTracker(GameObject raceHud)
+    {
+        GameObject targets = new GameObject("HudTargets", typeof(RectTransform));
+        targets.layer = raceHud.layer;
+        RectTransform rect = (RectTransform)targets.transform;
+        rect.SetParent(raceHud.transform, false);
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        rect.SetAsFirstSibling();
+        targets.AddComponent<HudTargetTracker>();
     }
 
     [MenuItem("Tools/HelmetHUD/開いているシーンの RaceHUD を HelmetHUD に置き換える")]
