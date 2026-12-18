@@ -22,6 +22,10 @@ public class TitleSceneFlow : MonoBehaviour
     [Tooltip("1回の点滅にかける時間（秒）")]
     [SerializeField] private float _blinkInterval = 0.15f;
 
+    [Header("切り替え演出")]
+    [Tooltip("決定後の演出。未設定なら黒へのフェード")]
+    [SerializeField] private TitleTransitionEffect _transitionEffect;
+
     [Header("フェード設定")]
     [Tooltip("フェードアウト用のCanvasGroup")]
     [SerializeField] private CanvasGroup _fadeCanvasGroup;
@@ -34,7 +38,16 @@ public class TitleSceneFlow : MonoBehaviour
     // 次のシーンを読み込む直前のイベント
     public event System.Action Loading;
 
+    // Enterで決定した瞬間のイベント（決定音・BGMのフェードアウト・待機中の明滅を止めるなど）。
+    // このあとTransitionDuration秒で次のシーンを読み込む。
+    public event System.Action Decided;
+
     public string NextSceneName => _nextSceneName;
+
+    // 決定してから次のシーンを読み込むまでの秒数（点滅＋フェードアウト）
+    public float TransitionDuration =>
+        Mathf.Max(0, _blinkCount) * Mathf.Max(0f, _blinkInterval) * 2f +
+        (_transitionEffect != null ? _transitionEffect.Duration : Mathf.Max(0f, _fadeDuration));
 
     private void Start()
     {
@@ -93,6 +106,13 @@ public class TitleSceneFlow : MonoBehaviour
         // ポーズ解除
         Time.timeScale = 1f;
 
+        if (_transitionEffect != null)
+        {
+            _transitionEffect.Prepare();
+        }
+
+        Decided?.Invoke();
+
         // 点滅 → フェードアウト → シーン遷移
         StartCoroutine(TransitionSequence());
     }
@@ -103,7 +123,14 @@ public class TitleSceneFlow : MonoBehaviour
         yield return StartCoroutine(BlinkStartLabel());
 
         // ② フェードアウト
-        yield return StartCoroutine(FadeOut());
+        if (_transitionEffect != null)
+        {
+            yield return StartCoroutine(_transitionEffect.Play());
+        }
+        else
+        {
+            yield return StartCoroutine(FadeOut());
+        }
 
         // ③ シーン遷移
         Loading?.Invoke();

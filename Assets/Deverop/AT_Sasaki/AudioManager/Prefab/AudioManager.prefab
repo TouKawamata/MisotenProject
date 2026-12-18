@@ -54,6 +54,12 @@ MonoBehaviour:
   - m_clip: {fileID: 8300000, guid: a144d4c60d701904faed767f1f802d6c, type: 3}
     m_volume: 0.25
     m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 6f209f0ba09a8f741a6de55526b33c54, type: 3}
+    m_volume: 0.25
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 266519e309f38b347af29820288bdb0c, type: 3}
+    m_volume: 0.25
+    m_isInitialized: 1
   m_seSounds:
   - m_clip: {fileID: 8300000, guid: ea9526941d9e33c4094fe2c4b3b026e8, type: 3}
     m_volume: 1
@@ -68,6 +74,18 @@ MonoBehaviour:
     m_volume: 1
     m_isInitialized: 1
   - m_clip: {fileID: 8300000, guid: 537c6feb7172d204e8b76ef32cf26579, type: 3}
+    m_volume: 0.2
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 876723f2353f9c4459aabbc1b9b5911a, type: 3}
+    m_volume: 0.2
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 323f99fe464637e4786784042c093e6c, type: 3}
+    m_volume: 0.2
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 708a43e5cf2d2224ca2fe49bcd1f3d32, type: 3}
+    m_volume: 0.2
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 98478d59d3d927845b6d0b6256f1bace, type: 3}
     m_volume: 0.2
     m_isInitialized: 1
   m_masterVolume: 1
