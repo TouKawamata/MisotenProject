@@ -9,6 +9,7 @@ using UnityEngine.Serialization;
 // ゴール後の演出の窓口。ゴールしたレーサーを着地点へ降ろし、自分のカメラ・UIを切り替え、終わったらリザルトへ移る。
 // ・人が操作しているレーサー：順位に合ったアニメーションで喜ぶ。着地点は、人どうしで順位が上の方がPosition1。
 // ・CPU：CPUごとに決まった着地点に降り、起き上がったら立つ。遷移はCPUを待たない。
+// ポーズ用のカメラに切り替わったら、CPUを隠し、Playerにピントを合わせて背景をぼかす。
 // カメラと遷移の基準は、いつもこの画面のPlayer。オンライン対戦のサーバー（Playerがいない）では何もしない。
 // CameraController・RacerAnimationControllerより後に動かす。
 [DefaultExecutionOrder(310)]
@@ -71,6 +72,12 @@ public sealed class GoalPresentation : MonoBehaviour
     [Min(0f)]
     [SerializeField] private float _cameraSwitchDelay = 0.35f;
 
+    [Header("ポーズ中の見せ方")]
+    [Tooltip("ON：着地のポーズ中、CPUのモデルを見えなくする")]
+    [SerializeField] private bool _hideCpuDuringPose = true;
+
+    [SerializeField] private GoalBackgroundBlur.Settings _backgroundBlur = new GoalBackgroundBlur.Settings();
+
     [Header("確認用")]
     [Tooltip("右クリックメニューの「ゴール演出を再生」で使う順位")]
     [Min(1)]
@@ -79,13 +86,17 @@ public sealed class GoalPresentation : MonoBehaviour
     private readonly Dictionary<IReadOnlyRacerData, RacerGoalMotion> _motions = new Dictionary<IReadOnlyRacerData, RacerGoalMotion>();
     private readonly List<WaitingRacer> _waitingHumans = new List<WaitingRacer>();
     private readonly List<Canvas> _hiddenCanvases = new List<Canvas>();
+    private readonly List<Renderer> _hiddenCpuRenderers = new List<Renderer>();
+    private readonly List<Canvas> _hiddenCpuCanvases = new List<Canvas>();
     private readonly List<GameObject> _hiddenObjects = new List<GameObject>();
     private readonly List<MonoBehaviour> _stoppedBehaviours = new List<MonoBehaviour>();
 
     private RacerGoalMotion _playerMotion;
     private GoalCameraWork _cameraWork;
+    private GoalBackgroundBlur _blur;
     private bool _hasPlayerStarted;
     private bool _isUiHidden;
+    private bool _isCpuHidden;
     private Coroutine _exitCoroutine;
 
     // 演出が終わり、画面を閉じてリザルトへ移り始めるとき（BGMのフェードアウトなど）。
@@ -137,6 +148,12 @@ public sealed class GoalPresentation : MonoBehaviour
         if (_playerMotion.SecondsFromLanding >= (_cameraWork?.SwitchSeconds ?? _cameraSwitchDelay))
         {
             HideGameUi();
+            if (_hideCpuDuringPose)
+            {
+                HideCpuRacers();
+            }
+
+            ApplyBackgroundBlur();
         }
 
         if (_playerMotion.SecondsFromEnd >= (_cameraWork?.EndHoldSeconds ?? 0f) && _exitCoroutine == null)
@@ -356,12 +373,12 @@ public sealed class GoalPresentation : MonoBehaviour
             HideObject(FindFirstObjectByType<PlayerPoseStatusUIController>());
         }
 
-        SetCanvasesEnabled(false);
+        SetCanvasesEnabled(_hiddenCanvases, false);
     }
 
     private void ShowGameUi()
     {
-        SetCanvasesEnabled(true);
+        SetCanvasesEnabled(_hiddenCanvases, true);
         _hiddenCanvases.Clear();
         foreach (GameObject hidden in _hiddenObjects)
         {
@@ -384,15 +401,72 @@ public sealed class GoalPresentation : MonoBehaviour
         }
     }
 
-    private void SetCanvasesEnabled(bool isEnabled)
+    private static void SetCanvasesEnabled(List<Canvas> canvases, bool isEnabled)
     {
-        foreach (Canvas canvas in _hiddenCanvases)
+        foreach (Canvas canvas in canvases)
         {
             if (canvas != null && canvas.enabled != isEnabled)
             {
                 canvas.enabled = isEnabled;
             }
         }
+    }
+
+    // CPUの動きは止めず、点滅などで表示が戻っても毎フレーム隠す。
+    private void HideCpuRacers()
+    {
+        if (!_isCpuHidden)
+        {
+            _isCpuHidden = true;
+            foreach (IReadOnlyRacerData racer in _raceManager.Racers)
+            {
+                if (IsHuman(racer) || racer.Transform == null)
+                {
+                    continue;
+                }
+
+                foreach (Renderer renderer in racer.Transform.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (renderer.enabled)
+                    {
+                        _hiddenCpuRenderers.Add(renderer);
+                    }
+                }
+
+                foreach (Canvas canvas in racer.Transform.GetComponentsInChildren<Canvas>(true))
+                {
+                    if (canvas.enabled)
+                    {
+                        _hiddenCpuCanvases.Add(canvas);
+                    }
+                }
+            }
+        }
+
+        SetCpuVisible(false);
+    }
+
+    private void SetCpuVisible(bool isVisible)
+    {
+        foreach (Renderer renderer in _hiddenCpuRenderers)
+        {
+            if (renderer != null && renderer.enabled != isVisible)
+            {
+                renderer.enabled = isVisible;
+            }
+        }
+
+        SetCanvasesEnabled(_hiddenCpuCanvases, isVisible);
+    }
+
+    private void ApplyBackgroundBlur()
+    {
+        if (_gameplayCamera != null && _backgroundBlur.Enabled && _blur == null)
+        {
+            _blur = new GoalBackgroundBlur(_gameplayCamera, _backgroundBlur);
+        }
+
+        _blur?.Apply(_playerMotion.HipPosition, Mathf.Min(Time.deltaTime, MaxDeltaTime));
     }
 
     private IEnumerator ExitToResult(float delay)
@@ -432,9 +506,15 @@ public sealed class GoalPresentation : MonoBehaviour
         _waitingHumans.Clear();
         _cameraWork?.Restore();
         _cameraWork = null;
+        _blur?.Restore();
+        _blur = null;
         _playerMotion = null;
         _hasPlayerStarted = false;
         ShowGameUi();
+        SetCpuVisible(true);
+        _hiddenCpuRenderers.Clear();
+        _hiddenCpuCanvases.Clear();
+        _isCpuHidden = false;
 
         foreach (MonoBehaviour behaviour in _stoppedBehaviours)
         {
