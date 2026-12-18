@@ -443,8 +443,6 @@ MonoBehaviour:
   - {fileID: 3229734897674539565}
   - {fileID: 4859972110994957893}
   - {fileID: 4508113378882568571}
-  _jammerIcon: {fileID: 4011301314214071332}
-  _exclamation: {fileID: 6842670113329214958}
   _canvasGroup: {fileID: 484003334550378925}
 --- !u!1 &2819767451006442318
 GameObject:
@@ -1301,15 +1299,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::JammerWarningView
   _raceManager: {fileID: 0}
-  _showExclamation: 1
-  _showJammer: 1
   _size: 190
   _farScale: 0.6
   _farDistance: 100
   _horizontalPadding: 80
   _positionY: 130
-  _exclamationColor: {r: 1, g: 0.62, b: 0.1, a: 1}
-  _jammerColor: {r: 1, g: 0.25, b: 0.2, a: 1}
+  _farColor: {r: 1, g: 0.62, b: 0.1, a: 1}
+  _nearColor: {r: 1, g: 0.25, b: 0.2, a: 1}
+  _nearDistance: 40
   _backgroundColor: {r: 0.04, g: 0.1, b: 0.2, a: 0.92}
   _blinksPerSecond: 3
   _blinkMinAlpha: 0.55

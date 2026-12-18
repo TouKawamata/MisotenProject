@@ -1,32 +1,24 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Serialization;
 
-// 妨害弾の警告のUI。Playerが狙われているとき、画面の下に吹き出しを出す。
-// ・！：CPUがPlayerを狙って撃とうとしている間（CPUの発射台のWarning Durationの秒数）。撃つCPUの方向に出す
-// ・妨害弾：Playerを狙う弾が、後ろから飛んできている間。弾の方向に出す
+// Playerを狙う妨害弾が後ろにある間、画面の下に弾の方向を示す吹き出しを出す。
+// 弾が遠いときはオレンジ、近いときは赤に枠の色を変える。
 // 横の位置はRearRadarViewと同じ決め方（真後ろが中央、左後ろが左、右後ろが右。画面の横幅いっぱい）。
-// オンラインでは、CPUはサーバーで動いていて撃つ前が分からないため、！は出ない（弾の警告は出る）。
 public class JammerWarningView : MonoBehaviour
 {
-    // 横に並んだ相手で左右に振れすぎないよう、後ろへの距離をこれより短くしない（m）。
+    // 横に並んだ弾で左右に振れすぎないよう、後ろへの距離をこれより短くしない（m）。
     private const float MinBackDistance = 2f;
 
     [Tooltip("未設定なら、シーンから探す")]
     [SerializeField] private RaceManager _raceManager;
-
-    [Header("出すもの")]
-    [Tooltip("ON：CPUが撃つ前に、！の吹き出しを出す")]
-    [SerializeField] private bool _showExclamation = true;
-
-    [Tooltip("ON：後ろから弾が来ている間、妨害弾の吹き出しを出す")]
-    [SerializeField] private bool _showJammer = true;
 
     [Header("大きさ")]
     [Tooltip("吹き出しの大きさ（1920x1080基準）")]
     [Min(1f)]
     [SerializeField] private float _size = 190f;
 
-    [Tooltip("相手が遠いときの大きさの割合。1なら、距離で大きさを変えない")]
+    [Tooltip("弾が遠いときの大きさの割合。1なら、距離で大きさを変えない")]
     [Range(0.1f, 1f)]
     [SerializeField] private float _farScale = 0.6f;
 
@@ -43,11 +35,17 @@ public class JammerWarningView : MonoBehaviour
     [SerializeField] private float _positionY = 130f;
 
     [Header("色・点滅")]
-    [Tooltip("！の吹き出しの、枠と！の色")]
-    [SerializeField] private Color _exclamationColor = new Color(1f, 0.62f, 0.1f, 1f);
+    [Tooltip("弾が遠いときの枠の色")]
+    [FormerlySerializedAs("_exclamationColor")]
+    [SerializeField] private Color _farColor = new Color(1f, 0.62f, 0.1f, 1f);
 
-    [Tooltip("妨害弾の吹き出しの、枠の色")]
-    [SerializeField] private Color _jammerColor = new Color(1f, 0.25f, 0.2f, 1f);
+    [Tooltip("弾が近いときの枠の色")]
+    [FormerlySerializedAs("_jammerColor")]
+    [SerializeField] private Color _nearColor = new Color(1f, 0.25f, 0.2f, 1f);
+
+    [Tooltip("弾までの距離（m）がこれ以下なら、近いときの色にする")]
+    [Min(0f)]
+    [SerializeField] private float _nearDistance = 40f;
 
     [Tooltip("吹き出しの中（背景）の色")]
     [SerializeField] private Color _backgroundColor = new Color(0.04f, 0.1f, 0.2f, 0.92f);
@@ -96,15 +94,7 @@ public class JammerWarningView : MonoBehaviour
         IReadOnlyRacerData player = _raceManager != null ? _raceManager.PlayerData : null;
         if (player != null && !player.IsFinished && _raceManager.State == ERaceState.Racing)
         {
-            if (_showJammer)
-            {
-                ShowJammers(player);
-            }
-
-            if (_showExclamation)
-            {
-                ShowExclamations(player);
-            }
+            ShowJammers(player);
         }
 
         for (int i = _usedCount; i < _markers.Count; i++)
@@ -125,33 +115,13 @@ public class JammerWarningView : MonoBehaviour
             Vector3 local = player.Transform.InverseTransformPoint(projectile.transform.position);
             if (local.z <= 0f)
             {
-                ShowMarker(local, false);
+                ShowMarker(local);
             }
         }
     }
 
-    private void ShowExclamations(IReadOnlyRacerData player)
-    {
-        foreach (IReadOnlyRacerData racer in _raceManager.Racers)
-        {
-            if (racer.RacerId == player.RacerId || racer.IsFinished || racer.Transform == null
-                || !racer.Transform.TryGetComponent(out RacerManagerBase racerManager))
-            {
-                continue;
-            }
-
-            JammerLauncher launcher = racerManager.JammerLauncher;
-            if (launcher == null || !launcher.IsFirePending || launcher.PendingTarget == null || launcher.PendingTarget.RacerId != player.RacerId)
-            {
-                continue;
-            }
-
-            ShowMarker(player.Transform.InverseTransformPoint(racer.Transform.position), true);
-        }
-    }
-
-    // local：Playerから見た相手の位置。
-    private void ShowMarker(Vector3 local, bool isExclamation)
+    // local：Playerから見た弾の位置。
+    private void ShowMarker(Vector3 local)
     {
         if (_usedCount >= _markers.Count)
         {
@@ -161,13 +131,13 @@ public class JammerWarningView : MonoBehaviour
         float angle = Mathf.Atan2(local.x, Mathf.Max(-local.z, MinBackDistance));
         float horizontal = Mathf.Clamp(angle / (Mathf.PI * 0.5f), -1f, 1f);
         float halfWidth = Mathf.Max(0f, _rectTransform.rect.width * 0.5f - _horizontalPadding);
-        float size = _size * Mathf.Lerp(1f, _farScale, local.magnitude / _farDistance);
+        float distance = local.magnitude;
+        float size = _size * Mathf.Lerp(1f, _farScale, distance / _farDistance);
 
         _markers[_usedCount].Show(
             new Vector2(horizontal * halfWidth, _positionY),
             size,
-            isExclamation,
-            isExclamation ? _exclamationColor : _jammerColor,
+            distance <= _nearDistance ? _nearColor : _farColor,
             _backgroundColor,
             GetBlinkAlpha());
         _usedCount++;
