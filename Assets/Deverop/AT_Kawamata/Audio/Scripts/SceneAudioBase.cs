@@ -4,6 +4,7 @@ using UnityEngine;
 // ・AudioManager（佐々木さん作）はTitleSceneにだけ置く。DontDestroyOnLoadなので、Titleから通しで遊べば全シーンで同じものが鳴る。
 // ・別のシーンを直接再生したとき（開発中）だけ、Audio Manager Prefabから作る。
 // ・音はAudioClipのファイル名で指定する（AudioManagerに登録したもの）。空欄の音は鳴らさない（エラーも出さない）ので、決まったものから埋めればよい。
+// ・BGMはシーンをまたがない。シーンを移る前に各窓口がフェードアウトさせ、間に合わなくてもシーンを抜けるときに必ず止める。
 public abstract class SceneAudioBase : MonoBehaviour
 {
     [Header("AudioManager")]
@@ -11,7 +12,7 @@ public abstract class SceneAudioBase : MonoBehaviour
     [SerializeField] private AudioManager _audioManagerPrefab;
 
     [Header("BGM")]
-    [Tooltip("シーンが始まったときに流すBGM。空欄なら、前のシーンのBGMをそのまま流す")]
+    [Tooltip("シーンが始まったときに流すBGM。空欄なら何も流さない")]
     [SerializeField] private string _bgmName;
 
     [Tooltip("BGMを切り替えるときのクロスフェードの秒数")]
@@ -26,6 +27,12 @@ public abstract class SceneAudioBase : MonoBehaviour
     protected virtual void Start()
     {
         PlayBGM(_bgmName);
+    }
+
+    // ポーズメニューからの移動など、フェードアウトせずにシーンを抜けたときも、次のシーンにBGMを残さない。
+    protected virtual void OnDestroy()
+    {
+        StopBGM(0f);
     }
 
     private void EnsureAudioManager()
@@ -87,7 +94,7 @@ public abstract class SceneAudioBase : MonoBehaviour
         AudioManager.Instance.StopSE(clipName);
     }
 
-    // 空欄なら何もしない（今のBGMのまま）。
+    // 空欄なら何もしない。
     protected void PlayBGM(string clipName)
     {
         if (string.IsNullOrEmpty(clipName) || AudioManager.Instance == null)
@@ -100,9 +107,15 @@ public abstract class SceneAudioBase : MonoBehaviour
 
     protected void StopBGM()
     {
+        StopBGM(_bgmFadeDuration);
+    }
+
+    // シーンを移るまでの秒数が決まっているときは、その秒数でフェードアウトさせる。0なら即停止。
+    protected static void StopBGM(float fadeDuration)
+    {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.StopBGM(_bgmFadeDuration);
+            AudioManager.Instance.StopBGM(fadeDuration);
         }
     }
 }

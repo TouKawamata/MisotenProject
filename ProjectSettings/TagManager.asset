@@ -17,6 +17,7 @@ TagManager:
   - Obstacle
   - Bonus
   - MaskText
+  - PlayerBody
   - 
   - 
   - 
@@ -36,8 +37,7 @@ TagManager:
   - 
   - 
   - 
-  - 
-  - 
+  - HelmetHUD
   m_SortingLayers:
   - name: Default
     uniqueID: 0

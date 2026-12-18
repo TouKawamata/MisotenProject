@@ -19,6 +19,8 @@ using UnityEngine.SceneManagement;
 //   プレイヤーのPCは、スタートの時刻と一緒に届く参加者（RaceParticipantMask）を見て、相手の代役を予備のCPUの代役に付け替える。
 //   予備のCPUの番号は、ふつうのCPUの続き（FirstCpu＋ふつうのCPUの数＋来なかった枠の順番）。予備のCPUが無いシーンでは、空いた枠の代役を止める。
 // ・サーバーが自分の入っていないレースをしている（遅れて来た）とき：その回はオフライン（何もしない）。
+// ・CPUなし（プレイヤー2人だけの1v1。サーバーの設定で決まる。2026-12-12）：どの機械でもシーンのCPUを全部止め、CPUの代役も作らない。
+//   相手が来るまでサーバーがずっと待つので、来なかった枠は出ない。
 // ・オンラインでないとき：何もしない（CPUとの通常のレースのまま）。
 // ゴールの順位：代役の画面上の位置は通信の分だけ遅れているので、自分の画面だけでは僅差の順位を決められない。
 //   ・ゴールしたら、ゴールした瞬間のサーバーの時刻を送り、サーバーが順位を確定するまでRaceManagerにゴールの通知（演出・記録）を待たせる。
@@ -28,6 +30,7 @@ using UnityEngine.SceneManagement;
 //   ・ブーストの体当たり：ほかの機械で決まった当たりが届いたら、担当のレーサーのReceiveBoostHitを呼ぶ（シールド・無敵などは今のコードが判断する）。
 //   ・妨害弾：NetworkRemoteJammerに任せる。爆弾：NetworkBombSyncに任せる。
 //   ・シールドで防いだ：ほかの機械で、そのレーサーの代役のシールドが砕ける演出を出すよう知らせる。
+//   ・妨害弾を撃ち始めた：ほかの機械で、そのレーサーの代役の体の攻撃モーションを再生するよう知らせる。
 [DefaultExecutionOrder(-6000)]
 public class NetworkRaceBootstrapper : MonoBehaviour
 {
@@ -78,6 +81,9 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
     // シールドの受け口（外すため）。
     private readonly List<(RacerManagerBase Racer, Action Handler)> _shieldHandlers = new List<(RacerManagerBase, Action)>();
+
+    // 妨害弾を撃ち始めた受け口（外すため）。
+    private readonly List<(JammerLauncher Launcher, Action Handler)> _fireHandlers = new List<(JammerLauncher, Action)>();
 
     // サーバー：状態を送るCPU（番号とレーサー）。送るときの入れ物は使い回す。
     private readonly List<int> _cpuIds = new List<int>();
@@ -276,8 +282,15 @@ public class NetworkRaceBootstrapper : MonoBehaviour
 
     // 番号を付けるCPU：RaceManagerのCPUの並び順で、IRacerを持つもの（RaceManagerと同じ数え方。どの機械でも同じ並び）。
     // 全員でMaxOnlineRacers人までにする。超えた分はsparesに入れる（相手が来なかったとき、その枠を走る予備のCPU）。
+    // CPUなし（1v1）なら、どちらも空（呼んだ側が、シーンのCPUを全部止める）。
     private List<GameObject> CollectCpus(List<GameObject> spares)
     {
+        if (_session.IsNoCpu)
+        {
+            Log("CPUなし（プレイヤー2人だけの1v1）のため、シーンのCPUは走らせません");
+            return new List<GameObject>();
+        }
+
         int maxCpus = Mathf.Min(MaxOnlineRacers, NetworkRacerIds.Max) - NetworkSession.MaxPlayers;
         var cpus = new List<GameObject>();
         foreach (GameObject cpu in _raceManager.CpuRacers)
@@ -371,9 +384,17 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         foreach (KeyValuePair<int, RacerManagerBase> pair in _table.Owned)
         {
             int racerId = pair.Key;
-            Action handler = () => OnOwnedShieldBlocked(racerId);
+            Action handler = () => SendRacerEvent(racerId, ENetworkRacerEvent.ShieldBlocked);
             pair.Value.ShieldBlocked += handler;
             _shieldHandlers.Add((pair.Value, handler));
+
+            JammerLauncher launcher = pair.Value.JammerLauncher;
+            if (launcher != null)
+            {
+                Action fireHandler = () => SendRacerEvent(racerId, ENetworkRacerEvent.JammerFireStarted);
+                launcher.FireStarted += fireHandler;
+                _fireHandlers.Add((launcher, fireHandler));
+            }
         }
 
         _remoteJammer = new NetworkRemoteJammer(_session, _raceManager, _table, _jammerProfile, Log);
@@ -405,6 +426,16 @@ public class NetworkRaceBootstrapper : MonoBehaviour
         }
 
         _shieldHandlers.Clear();
+
+        foreach ((JammerLauncher launcher, Action handler) in _fireHandlers)
+        {
+            if (launcher != null)
+            {
+                launcher.FireStarted -= handler;
+            }
+        }
+
+        _fireHandlers.Clear();
 
         // NetworkSessionはシーンをまたいで残るので、必ず外す。
         if (_session != null)
@@ -668,17 +699,23 @@ public class NetworkRaceBootstrapper : MonoBehaviour
             return;
         }
 
-        if (racerEvent == ENetworkRacerEvent.ShieldBlocked)
+        switch (racerEvent)
         {
-            proxy.PlayShieldBlocked();
+            case ENetworkRacerEvent.ShieldBlocked:
+                proxy.PlayShieldBlocked();
+                break;
+
+            case ENetworkRacerEvent.JammerFireStarted:
+                proxy.PlayJammerFire();
+                break;
         }
     }
 
-    private void OnOwnedShieldBlocked(int racerId)
+    private void SendRacerEvent(int racerId, ENetworkRacerEvent racerEvent)
     {
         if (NetworkSession.Current == _session)
         {
-            _session.SendRacerEvent(racerId, ENetworkRacerEvent.ShieldBlocked);
+            _session.SendRacerEvent(racerId, racerEvent);
         }
     }
 

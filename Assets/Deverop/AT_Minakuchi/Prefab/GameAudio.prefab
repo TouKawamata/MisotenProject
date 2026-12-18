@@ -1,0 +1,64 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &6872120471365686435
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1989417285207985096}
+  - component: {fileID: 2901955705387097329}
+  m_Layer: 0
+  m_Name: GameAudio
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1989417285207985096
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6872120471365686435}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &2901955705387097329
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6872120471365686435}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: df755b2e3ff6ce64381d2f764606fa84, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameAudio
+  _audioManagerPrefab: {fileID: 0}
+  _bgmName: "\u30B2\u30FC\u30E0BGM"
+  _bgmFadeDuration: 1
+  _raceManager: {fileID: 0}
+  _player: {fileID: 0}
+  _countdownSE: 
+  _goalSE: lolo-then-rock-trim50ms-end200ms
+  _boostLoopSE: "\u30ED\u30B1\u30C3\u30C8\u767A\u5C04"
+  _shieldStartSE: 
+  _shieldBlockSE: 
+  _jammerFireSE: 
+  _jammerHitVoice: 
+  _damageSE: 
+  _speedUpRingSE: 
+  _slowDownRingSE: 
+  _bombSE: 
+  _wallHitSE: 
+  _wallHitMinStrength: 0.2

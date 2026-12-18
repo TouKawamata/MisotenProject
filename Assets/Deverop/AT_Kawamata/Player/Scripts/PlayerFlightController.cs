@@ -51,6 +51,9 @@ public class PlayerFlightController : MonoBehaviour
     // コースの上下方向への押し出し（爆風など、ApplyPushで上下の成分があるとき）。横ずれと同じくLateralPushを使い回す。
     private readonly LateralPush _verticalPush = new LateralPush();
 
+    // 速度を0のままにしておく残り時間（秒）。壁で後ろへ下げている間に、前への加速で速さが戻って壁へ押し返されないようにする（HoldStill）。
+    private float _holdTimer;
+
     // ApplyPlanarPushで、断面の成分がこれ（m）より短ければ向きが決まらないとみなし、コースの中央側へ押し出す
     // （BoostHitDetectorの、左右が決まらないとみなす距離と同じ）。
     private const float UndeterminedPlanarPushLength = 0.05f;
@@ -115,6 +118,7 @@ public class PlayerFlightController : MonoBehaviour
         _playerForward = transform.forward;
         _velocity = Vector3.zero;
         _planarSpeed = Vector2.zero;
+        _holdTimer = 0f;
         _hasPreviousCenterPosition = false;
         _inputFollowWeight = 0f;
         _inputFollowReleaseTime = 0f;
@@ -205,6 +209,14 @@ public class PlayerFlightController : MonoBehaviour
         // 最高速度は前進の成分だけにかける（向きを回した後にかけ、上下左右の速度が前向きに回り込んでも最高速度を超えないようにする）。
         _velocity = ClampForwardSpeed(_velocity, splineRight, splineUp, maxSpeed, profile);
 
+        // 止めておく間（HoldStill）は、加速した分も含めて速度を0にする。押し出し（LateralPush）は位置に足すので、そのまま動く。
+        if (_holdTimer > 0f)
+        {
+            _holdTimer -= deltaTime;
+            _velocity = Vector3.zero;
+            _planarSpeed = Vector2.zero;
+        }
+
         // 7. 位置積分（円筒境界＝壁の外には出られず、当たった角度に応じて減速する）。
         //    上下左右・前への押し出し（LateralPush）は速度とは別に位置へ足し、慣性や最高速度の制限で打ち消されないようにする。
         Vector3 desiredPosition = position + Velocity * deltaTime
@@ -221,11 +233,19 @@ public class PlayerFlightController : MonoBehaviour
         LookAheadWorldPosition = PredictPosition(transform.position, centerPosition, splineRight, splineUp, profile);
     }
 
+    // duration秒の間、速度を0のままにする（前への加速・上下左右の入力で速さが戻らない）。押し出しは止めない。
+    // 呼ぶ前に、今の速度もStopなどで0にしておくこと。続けて呼んだら、残り時間の長いほうにする。
+    public void HoldStill(float duration)
+    {
+        _holdTimer = Mathf.Max(_holdTimer, duration);
+    }
+
     // その場で止める（ゴール後の停止用）。速度・横ずれ・移動の入力を消すだけなので、この後Tickを呼ばなければ位置も動かない。
     public void Stop()
     {
         _velocity = Vector3.zero;
         _planarSpeed = Vector2.zero;
+        _holdTimer = 0f;
         _lateralPush.Stop();
         _forwardPush.Stop();
         _verticalPush.Stop();

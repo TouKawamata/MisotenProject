@@ -68,6 +68,7 @@ namespace AT_Murayama.StadiumCrowdV2.Editor
         private SerializedProperty _trackingModeProp;
         private SerializedProperty _lookAtTargetProp;
         private SerializedProperty _autoFindPlayerAtRuntimeProp;
+        private SerializedProperty _lookAtVisualModelProp;
         private SerializedProperty _simStartHeightProp;
         private SerializedProperty _simApproachOffsetXZProp;
         private SerializedProperty _simLandingPointLocalProp;
@@ -173,6 +174,7 @@ namespace AT_Murayama.StadiumCrowdV2.Editor
             _trackingModeProp = serializedObject.FindProperty("_trackingMode");
             _lookAtTargetProp = serializedObject.FindProperty("_lookAtTarget");
             _autoFindPlayerAtRuntimeProp = serializedObject.FindProperty("_autoFindPlayerAtRuntime");
+            _lookAtVisualModelProp = serializedObject.FindProperty("_lookAtVisualModel");
             _simStartHeightProp = serializedObject.FindProperty("_simStartHeight");
             _simApproachOffsetXZProp = serializedObject.FindProperty("_simApproachOffsetXZ");
             _simLandingPointLocalProp = serializedObject.FindProperty("_simLandingPointLocal");
@@ -802,6 +804,15 @@ namespace AT_Murayama.StadiumCrowdV2.Editor
                 {
                     EditorGUILayout.PropertyField(_lookAtTargetProp, new GUIContent("追従ターゲットTransform"));
                     EditorGUILayout.PropertyField(_autoFindPlayerAtRuntimeProp, new GUIContent("実行時にPlayerを自動検索"));
+                    EditorGUILayout.PropertyField(_lookAtVisualModelProp, new GUIContent("見た目のモデル（腰）を見る", "ゴール演出では見た目だけが着地点へ移動し本体は止まるため、ON 推奨。OFF で本体の位置を見る（従来動作）"));
+                    if (Application.isPlaying)
+                    {
+                        Transform lookPoint = gen.CurrentLookPoint;
+                        using (new EditorGUI.DisabledScope(true))
+                        {
+                            EditorGUILayout.ObjectField(new GUIContent("実行中の注視点（確認用）"), lookPoint, typeof(Transform), true);
+                        }
+                    }
                     EditorGUILayout.PropertyField(_simLandingPointLocalProp, new GUIContent("着地判定の中心座標"));
                 }
 

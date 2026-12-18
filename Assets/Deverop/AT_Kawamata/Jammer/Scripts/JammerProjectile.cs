@@ -9,6 +9,8 @@ using UnityEngine;
 // 当たったら消える（効果が無かったとき（無敵中など）も消える）。寿命が尽きた・標的がゴールした・標的のリングが無効になったときも消える。
 public class JammerProjectile : MonoBehaviour
 {
+    private static readonly List<JammerProjectile> ActiveProjectiles = new List<JammerProjectile>();
+
     private JammerProfile _profile;
     private JammerTypeProfile _type;
     private IReadOnlyRacerData _owner;
@@ -19,11 +21,24 @@ public class JammerProjectile : MonoBehaviour
     private Vector3 _direction;
     private float _age;
 
+    // 今飛んでいる弾すべて（警告のUIが読む）。
+    public static IReadOnlyList<JammerProjectile> Active => ActiveProjectiles;
+
     // 弾の種類（CPUが読む）。
     public JammerTypeProfile Type => _type;
 
     // 狙っているレーサー。リングなどを狙う弾ではnull（CPUが読む）。
     public IReadOnlyRacerData TargetRacer => _targetRacer;
+
+    private void OnEnable()
+    {
+        ActiveProjectiles.Add(this);
+    }
+
+    private void OnDisable()
+    {
+        ActiveProjectiles.Remove(this);
+    }
 
     // レーサーを狙う弾を撃つ。ownerGuide：標的がガイドを持っていないときに使う（撃ったレーサーのガイド）。
     public void LaunchAtRacer(JammerProfile profile, JammerTypeProfile type, IReadOnlyRacerData owner, IReadOnlyRacerData target,

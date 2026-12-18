@@ -162,14 +162,52 @@ namespace AT_Murayama.PlayerAnimation.Editor
                 trToBoost.AddCondition(AnimatorConditionMode.If, 0f, RacerAnimationProfile.ParamIsBoosting);
                 trToBoost.AddCondition(AnimatorConditionMode.IfNot, 0f, RacerAnimationProfile.ParamIsStunned);
 
+                // 案Aの左右旋回・上下移動ステート中でもブースト開始で Boost へ入れるようにする
+                // （案Bは旋回も FlightBlend 1ステート内なので上の遷移だけで足りる）
+                if (profile.TurnMode == FlightTurnAnimationMode.DiscreteStates)
+                {
+                    AddEntryTransitionIfStateExists(sm, RacerAnimationProfile.StateLeftCurve, boostState, profile.OptionalStateTransitionDuration, RacerAnimationProfile.ParamIsBoosting);
+                    AddEntryTransitionIfStateExists(sm, RacerAnimationProfile.StateRightCurve, boostState, profile.OptionalStateTransitionDuration, RacerAnimationProfile.ParamIsBoosting);
+                    AddEntryTransitionIfStateExists(sm, RacerAnimationProfile.StateMoveUp, boostState, profile.OptionalStateTransitionDuration, RacerAnimationProfile.ParamIsBoosting);
+                    AddEntryTransitionIfStateExists(sm, RacerAnimationProfile.StateMoveDown, boostState, profile.OptionalStateTransitionDuration, RacerAnimationProfile.ParamIsBoosting);
+                }
+
+                // 戻りは常に「IsBoosting が false になったとき」だけ。
+                // 「開始時に1回再生」でも Boost クリップは非ループなので、再生後は最終ポーズのまま留まる。
                 AnimatorStateTransition trFromBoost = boostState.AddTransition(mainFlightState);
                 ConfigureImmediateTransition(trFromBoost, profile.OptionalStateTransitionDuration);
                 trFromBoost.AddCondition(AnimatorConditionMode.IfNot, 0f, RacerAnimationProfile.ParamIsBoosting);
+
+                // 「開始時に1回再生」＋維持用クリップあり：Boost を再生し終えたら維持用クリップ（ループ）へ引き継ぐ
+                if (profile.BoostPlayMode == BoostAnimationPlayMode.OneShotOnStart && profile.HasBoostHoldClip)
+                {
+                    AnimatorState holdState = sm.AddState(RacerAnimationProfile.StateBoostHold, new Vector3(520f, 180f, 0f));
+                    holdState.motion = profile.BoostHoldClip;
+                    holdState.writeDefaultValues = true;
+
+                    AnimatorStateTransition trBoostToHold = boostState.AddTransition(holdState);
+                    trBoostToHold.hasExitTime = true;
+                    trBoostToHold.exitTime = profile.BoostExitTime;
+                    trBoostToHold.hasFixedDuration = true;
+                    trBoostToHold.duration = Mathf.Max(0f, profile.OptionalStateTransitionDuration);
+                    trBoostToHold.canTransitionToSelf = false;
+                    trBoostToHold.AddCondition(AnimatorConditionMode.If, 0f, RacerAnimationProfile.ParamIsBoosting);
+
+                    AnimatorStateTransition trHoldToFlight = holdState.AddTransition(mainFlightState);
+                    ConfigureImmediateTransition(trHoldToFlight, profile.OptionalStateTransitionDuration);
+                    trHoldToFlight.AddCondition(AnimatorConditionMode.IfNot, 0f, RacerAnimationProfile.ParamIsBoosting);
+                }
                 optionalCount++;
             }
 
-            if (profile.HasShieldClip)
+            if (profile.HasShieldStartClip)
             {
+                BuildShieldSequence(sm, profile, mainFlightState, fireState);
+                optionalCount++;
+            }
+            else if (profile.HasShieldClip)
+            {
+                // 従来方式：開始クリップが無いときは、ガード中ずっと ShieldClip を再生する
                 AnimatorState shieldState = sm.AddState(RacerAnimationProfile.StateShield, new Vector3(360f, 250f, 0f));
                 shieldState.motion = profile.ShieldClip;
                 shieldState.writeDefaultValues = true;
@@ -194,7 +232,8 @@ namespace AT_Murayama.PlayerAnimation.Editor
             summary = $"✅ AnimatorController を構築・更新しました（GUID維持）\n" +
                       $"・パス: {actualPath}\n" +
                       $"・方式: {modeLabel}\n" +
-                      $"・ステート数: {sm.states.Length} / 拡張(Boost/Shield): {optionalCount}件\n" +
+                      $"・ステート数: {sm.states.Length} / 拡張(Boost/Shield): {optionalCount}件" +
+                      (profile.HasShieldStartClip ? $"（ガード: 開始→{(profile.HasShieldClip ? "持続ループ" : "最終ポーズ固定")}→{(profile.HasShieldEndClip ? "終了" : "直接戻る")}）" : string.Empty) + "\n" +
                       $"・未着枠プレースホルダー: Stun={(profile.HasStunClip ? "設定済" : "待機枠")}, Fire={(profile.HasFireClip ? "設定済" : "待機枠")}";
             return controller;
         }
@@ -457,8 +496,7 @@ namespace AT_Murayama.PlayerAnimation.Editor
             controller.AddParameter(RacerAnimationProfile.ParamIsStunned, AnimatorControllerParameterType.Bool);
             controller.AddParameter(RacerAnimationProfile.ParamIsBoosting, AnimatorControllerParameterType.Bool);
             controller.AddParameter(RacerAnimationProfile.ParamIsShielding, AnimatorControllerParameterType.Bool);
-            controller.AddParameter(RacerAnimationProfile.ParamFire, AnimatorControllerParameterType.Trigger);
-        }
+            controller.AddParameter(RacerAnimationProfile.ParamFire, AnimatorControllerParameterType.Trigger);        }
 
         private static void ConfigureImmediateTransition(AnimatorStateTransition tr, float durationSeconds)
         {
@@ -467,6 +505,147 @@ namespace AT_Murayama.PlayerAnimation.Editor
             tr.hasFixedDuration = true;
             tr.duration = Mathf.Max(0f, durationSeconds);
             tr.canTransitionToSelf = false;
+        }
+
+        // ============================================================
+        // ガード（シールド）：開始(1回) → 持続(最終ポーズ固定 or 任意ループ) → 終了(1回)
+        // ============================================================
+        private static void BuildShieldSequence(
+            AnimatorStateMachine sm,
+            RacerAnimationProfile profile,
+            AnimatorState mainFlightState,
+            AnimatorState fireState)
+        {
+            float blend = profile.OptionalStateTransitionDuration;
+            string shielding = RacerAnimationProfile.ParamIsShielding;
+
+            // 開始：非ループなので、再生し終えた後は最終ポーズ（＝終了クリップの最初と同じ姿勢）で止まる
+            AnimatorState startState = sm.AddState(RacerAnimationProfile.StateShieldStart, new Vector3(360f, 250f, 0f));
+            startState.motion = profile.ShieldStartClip;
+            startState.writeDefaultValues = true;
+
+            AnimatorState holdState = null;
+            if (profile.HasShieldClip)
+            {
+                holdState = sm.AddState(RacerAnimationProfile.StateShield, new Vector3(520f, 250f, 0f));
+                holdState.motion = profile.ShieldClip;
+                holdState.writeDefaultValues = true;
+            }
+
+            AnimatorState endState = null;
+            if (profile.HasShieldEndClip)
+            {
+                endState = sm.AddState(RacerAnimationProfile.StateShieldEnd, new Vector3(680f, 250f, 0f));
+                endState.motion = profile.ShieldEndClip;
+                endState.writeDefaultValues = true;
+            }
+
+            // ガードを解いたときの行き先（終了クリップが無ければ直接通常飛行へ）
+            AnimatorState releaseTarget = endState != null ? endState : mainFlightState;
+
+            // --- 開始への入口：通常飛行（案B は旋回も含む）＋ 案Aの旋回・上下ステート ---
+            AnimatorStateTransition trToStart = mainFlightState.AddTransition(startState);
+            ConfigureImmediateTransition(trToStart, blend);
+            trToStart.AddCondition(AnimatorConditionMode.If, 0f, shielding);
+            trToStart.AddCondition(AnimatorConditionMode.IfNot, 0f, RacerAnimationProfile.ParamIsStunned);
+
+            if (profile.TurnMode == FlightTurnAnimationMode.DiscreteStates)
+            {
+                AddEntryTransitionIfStateExists(sm, RacerAnimationProfile.StateLeftCurve, startState, blend, shielding);
+                AddEntryTransitionIfStateExists(sm, RacerAnimationProfile.StateRightCurve, startState, blend, shielding);
+                AddEntryTransitionIfStateExists(sm, RacerAnimationProfile.StateMoveUp, startState, blend, shielding);
+                AddEntryTransitionIfStateExists(sm, RacerAnimationProfile.StateMoveDown, startState, blend, shielding);
+            }
+
+            // --- 開始中に離したら即終了へ（短押しでも見た目と実際のガード状態を一致させる）---
+            AnimatorStateTransition trStartToRelease = startState.AddTransition(releaseTarget);
+            ConfigureImmediateTransition(trStartToRelease, blend);
+            trStartToRelease.AddCondition(AnimatorConditionMode.IfNot, 0f, shielding);
+
+            // --- 持続用ループ（任意）：開始を再生し終えたら引き継ぐ ---
+            if (holdState != null)
+            {
+                AnimatorStateTransition trStartToHold = startState.AddTransition(holdState);
+                trStartToHold.hasExitTime = true;
+                trStartToHold.exitTime = 1f;
+                trStartToHold.hasFixedDuration = true;
+                trStartToHold.duration = Mathf.Max(0f, blend);
+                trStartToHold.canTransitionToSelf = false;
+                trStartToHold.AddCondition(AnimatorConditionMode.If, 0f, shielding);
+
+                AnimatorStateTransition trHoldToRelease = holdState.AddTransition(releaseTarget);
+                ConfigureImmediateTransition(trHoldToRelease, blend);
+                trHoldToRelease.AddCondition(AnimatorConditionMode.IfNot, 0f, shielding);
+            }
+
+            // --- 終了：再び押されたら開始へ（先に評価させるため先に追加）、再生し終えたら通常飛行へ ---
+            if (endState != null)
+            {
+                AnimatorStateTransition trEndToStart = endState.AddTransition(startState);
+                ConfigureImmediateTransition(trEndToStart, blend);
+                trEndToStart.AddCondition(AnimatorConditionMode.If, 0f, shielding);
+                trEndToStart.AddCondition(AnimatorConditionMode.IfNot, 0f, RacerAnimationProfile.ParamIsStunned);
+
+                AnimatorStateTransition trEndToFlight = endState.AddTransition(mainFlightState);
+                trEndToFlight.hasExitTime = true;
+                trEndToFlight.exitTime = profile.ShieldEndExitTime;
+                trEndToFlight.hasFixedDuration = true;
+                trEndToFlight.duration = Mathf.Max(0f, blend);
+                trEndToFlight.canTransitionToSelf = false;
+            }
+
+            // --- ガード中に弾を撃った後：開始を頭から再生し直さず、開始の最終ポーズ（offset=1）へ直接戻る ---
+            AnimatorStateTransition trFireToGuard = fireState.AddTransition(startState);
+            trFireToGuard.hasExitTime = true;
+            trFireToGuard.exitTime = profile.FireExitTime;
+            trFireToGuard.hasFixedDuration = true;
+            trFireToGuard.duration = profile.FireTransitionDuration;
+            trFireToGuard.offset = 1f;
+            trFireToGuard.canTransitionToSelf = false;
+            trFireToGuard.AddCondition(AnimatorConditionMode.If, 0f, shielding);
+            MoveTransitionToFront(fireState, trFireToGuard);
+        }
+
+        // 同じタイミングで成立する遷移より優先させるため、遷移リストの先頭へ移す
+        private static void MoveTransitionToFront(AnimatorState state, AnimatorStateTransition target)
+        {
+            AnimatorStateTransition[] src = state.transitions;
+            AnimatorStateTransition[] dst = new AnimatorStateTransition[src.Length];
+            dst[0] = target;
+            int w = 1;
+            for (int i = 0; i < src.Length; i++)
+            {
+                if (src[i] != target)
+                {
+                    dst[w++] = src[i];
+                }
+            }
+
+            state.transitions = dst;
+        }
+
+        /// <summary>
+        /// 案Aの旋回・上下ステート（存在する場合のみ）から、指定 Bool が true かつスタンでないときに destState へ入る遷移を追加します。
+        /// </summary>
+        private static void AddEntryTransitionIfStateExists(
+            AnimatorStateMachine sm,
+            string sourceStateName,
+            AnimatorState destState,
+            float durationSeconds,
+            string boolParam)
+        {
+            ChildAnimatorState[] states = sm.states;
+            for (int i = 0; i < states.Length; i++)
+            {
+                if (states[i].state.name == sourceStateName)
+                {
+                    AnimatorStateTransition tr = states[i].state.AddTransition(destState);
+                    ConfigureImmediateTransition(tr, durationSeconds);
+                    tr.AddCondition(AnimatorConditionMode.If, 0f, boolParam);
+                    tr.AddCondition(AnimatorConditionMode.IfNot, 0f, RacerAnimationProfile.ParamIsStunned);
+                    return;
+                }
+            }
         }
 
         private static void AddFireTransitionIfStateExists(

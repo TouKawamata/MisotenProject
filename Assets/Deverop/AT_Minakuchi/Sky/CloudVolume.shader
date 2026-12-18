@@ -8,6 +8,8 @@ Shader "Minakuchi/CloudVolume"
         _CloudScale ("模様", Float) = 1200
         _CloudDensity ("濃さ", Float) = 2
         _CloudNoise ("形状ノイズ", 3D) = "white" {}
+        _BakedCloudVolume ("雲の形と3方向の影", 3D) = "white" {}
+        _DistantCloudImage ("軽量雲の画像", 2D) = "white" {}
     }
     SubShader
     {
@@ -21,6 +23,8 @@ Shader "Minakuchi/CloudVolume"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_local_fragment _ _BAKED_VOLUME_CLOUDS
+            #pragma multi_compile_local_fragment _ _FAST_VOLUME_CLOUDS
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
@@ -46,13 +50,17 @@ Shader "Minakuchi/CloudVolume"
             float _Night, _Twilight, _SunsetAmount, _SunsetIntensity;
             float _CloudShadowStrength;
             float _CloudTopContrast, _CloudTopBlueTint, _CloudPassageStrength;
-            float _CloudMorningShadow, _CloudHour;
+            float _CloudMorningShadow, _CloudHour, _IllustrationBlend;
+            float _LayeredWeight;
             int _CloudSteps;
             CBUFFER_END
             #define DISTANT_SKY_LAYER
             #include "DistantCloud.hlsl"
+            #include "LayeredClouds.hlsl"
             TEXTURE3D(_CloudNoise);
             SAMPLER(sampler_CloudNoise);
+            TEXTURE3D(_BakedCloudVolume);
+            SAMPLER(sampler_BakedCloudVolume);
             float Noise(float3 p)
             {
                 return SAMPLE_TEXTURE3D_LOD(_CloudNoise,sampler_CloudNoise,p/8,0).g;
@@ -80,6 +88,33 @@ Shader "Minakuchi/CloudVolume"
                 }
                 return n;
             }
+            // A single painted layer, anchored to the same wind and silhouettes as the volume.
+            float4 IllustratedCloud(float3 origin, float3 direction, float limit)
+            {
+                if(abs(direction.y)<0.00001) return float4(0,0,0,1);
+                float distance=(_CloudHeight-origin.y)/direction.y;
+                if(distance<=0 || distance>=limit) return float4(0,0,0,1);
+                float2 p=(origin.xz+direction.xz*distance)/max(1,_CloudScale)-_CloudOffset.xy;
+                float shape=CloudFootprint(p);
+                float edge=shape-lerp(1.05,0.12,_Clouds);
+                float alpha=smoothstep(-0.035,0.035,edge)*saturate(_CloudDensity*0.5);
+                alpha*=saturate(_Clouds*8)*(1-smoothstep(CloudImageStart,CloudImageEnd,distance));
+
+                // Offset the ink-like shading bands toward the sun for a warm lit rim.
+                float3 sun=normalize(_SunDir.xyz);
+                float relief=shape-CloudFootprint(p+sun.xz*0.065);
+                float above=smoothstep(0,0.5,(origin.y-_CloudHeight)/max(1,_CloudThickness));
+                float light=relief+above*0.065;
+                float bands=0.48*smoothstep(-0.04,0.01,light)+0.52*smoothstep(0.045,0.085,light);
+                float rim=(1-smoothstep(0,0.065,edge))*smoothstep(0,0.06,relief);
+                float3 shade=lerp(float3(0.41,0.53,0.71),float3(1,0.98,0.93),bands);
+                shade=lerp(shade,_SunsetColor.rgb*(0.55+0.65*bands),
+                    saturate(_SunsetAmount*_SunsetIntensity)*0.75);
+                shade+=rim*0.24;
+                float day=smoothstep(-0.15,0.15,sun.y)*(1-_Night);
+                float3 color=lerp(float3(0.035,0.055,0.11)*(0.65+bands),shade,day);
+                return float4(color*alpha,1-alpha);
+            }
             float CloudField(float3 world, bool detail)
             {
                 float thickness=max(1,_CloudThickness);
@@ -105,8 +140,14 @@ Shader "Minakuchi/CloudVolume"
             float SunTransmission(float3 position, float3 lightDir)
             {
                 float opticalDepth=0;
-                float stepLength=max(1,_CloudThickness)*0.18;
-                [unroll] for(int k=0;k<5;k++)
+                // Cover the same sunward distance at either quality level.
+                #if defined(_FAST_VOLUME_CLOUDS)
+                    const int shadowSteps=2;
+                #else
+                    const int shadowSteps=5;
+                #endif
+                float stepLength=max(1,_CloudThickness)*(0.9/shadowSteps);
+                [unroll] for(int k=0;k<shadowSteps;k++)
                     opticalDepth+=Density(position+lightDir*((k+0.5)*stepLength),false)*stepLength;
                 return exp(-opticalDepth*_CloudDensity*_CloudShadowStrength/140);
             }
@@ -177,11 +218,19 @@ Shader "Minakuchi/CloudVolume"
                 }
                 else if(origin.y<bottom || origin.y>top) return half4(0,0,0,1);
                 if(exit<=entry || _Clouds<=0) return half4(0,0,0,1);
-                // Temporarily hide the distant illustration; keep the near-volume cutoff unchanged.
-                float4 distantCloud=float4(0,0,0,1);
-                if(entry>=CloudImageEnd) return distantCloud;
+                if(entry>=CloudImageEnd) return half4(0,0,0,1);
+                float blend=_IllustrationBlend*smoothstep(0.18,0.50,abs(origin.y-_CloudHeight)/thickness);
+                float4 illustration=float4(0,0,0,1);
+                [branch] if(blend>0)
+                {
+                    illustration=IllustratedCloud(origin,direction,limit);
+                    if(blend>=1) return illustration;
+                }
                 exit=min(exit,CloudImageEnd);
                 int steps=clamp(_CloudSteps,16,64);
+                #if defined(_FAST_VOLUME_CLOUDS)
+                    steps=(steps+1)>>1;
+                #endif
                 // Grazing rays cross a much longer distance through the layer.
                 steps*=abs(direction.y)<0.4 ? 2 : 1;
                 float3 sun=normalize(_SunDir.xyz);
@@ -202,6 +251,16 @@ Shader "Minakuchi/CloudVolume"
                 // Keep it narrower than the original jitter; the existing spatial filter smooths it.
                 float jitter=frac(52.9829189*frac(dot(floor(i.positionCS.xy),float2(0.06711056,0.00583715))));
                 float sampleOffset=0.5+(jitter-0.5)*0.4;
+                #if defined(_BAKED_VOLUME_CLOUDS)
+                    // Project onto the same 25-degree sunrise axis as SkyTransitionController.
+                    float east=dot(sun.xz,float2(0.422618,0.906308));
+                    float noon=saturate(sun.y);
+                    float3 weights=float3(max(east,0),noon,max(-east,0))/max(0.001,abs(east)+noon);
+                    float threshold=lerp(0.91,0.25,_Clouds);
+                    float shadowScale=0.9*thickness*_CloudDensity*_CloudShadowStrength/140;
+                    float3 bakedLit,bakedShade;
+                    CloudTimePalette(bakedLit,bakedShade);
+                #endif
                 // Bias samples toward the entry point so nearby fog is not skipped on long horizontal rays.
                 [loop] for(int k=0;k<steps;k++)
                 {
@@ -211,30 +270,48 @@ Shader "Minakuchi/CloudVolume"
                     float stepLength=end-start;
                     float distance=lerp(start,end,sampleOffset);
                     float3 position=origin+direction*distance;
-                    float density=Density(position,true);
+                    float h=saturate((position.y-bottom)/thickness);
+                    #if defined(_BAKED_VOLUME_CLOUDS)
+                        float2 tile=(position.xz/max(1,_CloudScale)-_CloudOffset.xy)*0.25;
+                        float4 baked=SAMPLE_TEXTURE3D_LOD(_BakedCloudVolume,sampler_BakedCloudVolume,
+                            float3(tile.x,h,tile.y),0);
+                        float envelope=smoothstep(0,0.06,h)*(1-smoothstep(0.94,1,h));
+                        float density=smoothstep(threshold,threshold+0.15,baked.r)*envelope*saturate(_Clouds*8);
+                    #else
+                        float density=Density(position,true);
+                    #endif
                     float vapor=passage>0.001 ? PassageVapor(position,distance,passage) : 0;
                     float originalDensity=density;
                     density=max(density,vapor);
                     if(density>0.001)
                     {
-                        float light=SunTransmission(position,sun);
-                        float h=saturate((position.y-bottom)/thickness);
-                        float3 ambient=lerp(float3(0.22,0.25,0.30),float3(0.34,0.39,0.45),h);
-                        ambient=lerp(ambient,float3(0.025,0.035,0.065),_Night);
-                        ambient*=lerp(1,lerp(0.05,0.46,light),topContrast*day);
-                        // Soft fill prevents black cavities; direct light follows actual intervening density.
-                        float direct=pow(light,1+topContrast*0.7)*(1+topContrast*0.2);
-                        if(topContrast>0.001 && day>0.001)
-                            direct*=lerp(1,0.04+SurfaceLighting(position,sun)*2.1,topContrast);
-                        float fill=lerp(0.14,0.025,topContrast);
-                        float3 color=ambient+sunColor*day*(direct*(0.68+facing*0.18)+fill);
-                        // Deepen only unlit regions above the cloud; keep the cream highlights bright.
-                        float shadowLift=lerp(0.42,1,smoothstep(0.08,0.65,direct));
-                        color*=lerp(1,shadowLift,topContrast*day);
-                        // Cool cloud highlights and shadows instead of the former cream cast.
-                        color*=lerp(float3(1,1,1),float3(0.78,0.9,1.12),upperView*_CloudTopBlueTint*day);
-                        color*=lerp(1,0.65,_Twilight*(1-_Night));
-                        float3 vaporColor=lerp(float3(0.73,0.77,0.81),float3(0.055,0.065,0.09),_Night);
+                        #if defined(_BAKED_VOLUME_CLOUDS)
+                            float occlusion=dot(baked.gba,weights);
+                            // The bake uses 60% coverage. Scale its optical depth as the weather changes.
+                            float light=exp(-occlusion*shadowScale*(_Clouds/0.6)*day);
+                            light=lerp(0.45,light,day);
+                            float3 color=lerp(bakedShade,bakedLit,pow(max(0.0001,light),1+topContrast*0.7));
+                            color*=lerp(float3(1,1,1),float3(0.78,0.9,1.12),upperView*_CloudTopBlueTint*day);
+                            float3 vaporColor=lerp(bakedShade,bakedLit,0.8);
+                        #else
+                            float light=SunTransmission(position,sun);
+                            float3 ambient=lerp(float3(0.22,0.25,0.30),float3(0.34,0.39,0.45),h);
+                            ambient=lerp(ambient,float3(0.025,0.035,0.065),_Night);
+                            ambient*=lerp(1,lerp(0.05,0.46,light),topContrast*day);
+                            // Soft fill prevents black cavities; direct light follows actual intervening density.
+                            float direct=pow(light,1+topContrast*0.7)*(1+topContrast*0.2);
+                            if(topContrast>0.001 && day>0.001)
+                                direct*=lerp(1,0.04+SurfaceLighting(position,sun)*2.1,topContrast);
+                            float fill=lerp(0.14,0.025,topContrast);
+                            float3 color=ambient+sunColor*day*(direct*(0.68+facing*0.18)+fill);
+                            // Deepen only unlit regions above the cloud; keep the cream highlights bright.
+                            float shadowLift=lerp(0.42,1,smoothstep(0.08,0.65,direct));
+                            color*=lerp(1,shadowLift,topContrast*day);
+                            // Cool cloud highlights and shadows instead of the former cream cast.
+                            color*=lerp(float3(1,1,1),float3(0.78,0.9,1.12),upperView*_CloudTopBlueTint*day);
+                            color*=lerp(1,0.65,_Twilight*(1-_Night));
+                            float3 vaporColor=lerp(float3(0.73,0.77,0.81),float3(0.055,0.065,0.09),_Night);
+                        #endif
                         color=lerp(color,vaporColor,saturate((vapor-originalDensity)/max(density,0.001)));
                         float fade=1-smoothstep(CloudImageStart,CloudImageEnd,distance);
                         float alpha=1-exp(-density*_CloudDensity*stepLength*fade/140);
@@ -243,9 +320,11 @@ Shader "Minakuchi/CloudVolume"
                         if(transmittance<0.01) break;
                     }
                 }
-                scattering+=transmittance*distantCloud.rgb;
-                transmittance*=distantCloud.a;
-                return half4(scattering,transmittance);
+                float4 volume=lerp(float4(scattering,transmittance),illustration,blend);
+                // Blend premultiplied light and transmittance before the existing depth filter.
+                [branch] if(_LayeredWeight>0)
+                    return lerp(volume,SampleCloudLayers(origin,direction,limit),_LayeredWeight);
+                return volume;
             }
             ENDHLSL
         }
@@ -258,6 +337,7 @@ Shader "Minakuchi/CloudVolume"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Composite
+            #pragma multi_compile_local_fragment _ _FAST_VOLUME_CLOUDS
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
@@ -293,8 +373,13 @@ Shader "Minakuchi/CloudVolume"
                 float2 center=(floor(i.uv*_CloudVolumeBuffer_TexelSize.zw)+0.5)*_CloudVolumeBuffer_TexelSize.xy;
                 float4 total=0;
                 float weights=0;
-                [unroll] for(int y=-2;y<=2;y++)
-                [unroll] for(int x=-2;x<=2;x++)
+                #if defined(_FAST_VOLUME_CLOUDS)
+                    const int radius=1;
+                #else
+                    const int radius=2;
+                #endif
+                [unroll] for(int y=-radius;y<=radius;y++)
+                [unroll] for(int x=-radius;x<=radius;x++)
                 {
                     float2 uv=center+float2(x,y)*_CloudVolumeBuffer_TexelSize.xy;
                     float2 offset=(uv-i.uv)/_CloudVolumeBuffer_TexelSize.xy;
@@ -306,6 +391,61 @@ Shader "Minakuchi/CloudVolume"
                 }
                 // Do not bleed a background cloud onto a foreground silhouette with no matching sample.
                 return weights>0.0001 ? total/weights : half4(0,0,0,1);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "LayeredClouds"
+            Cull Off ZWrite Off ZTest Always
+            Blend One SrcAlpha, Zero One
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex Vert
+            #pragma fragment Layered
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            TEXTURE2D(_DistantCloudImage);
+            SAMPLER(sampler_DistantCloudImage);
+            float _Clouds, _CloudHeight, _CloudThickness, _CloudScale, _CloudDensity;
+            float4 _CloudOffset, _SunDir, _SunsetColor;
+            float _Night, _SunsetAmount, _SunsetIntensity, _CloudPassageStrength;
+            struct Attributes { uint vertexID : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+            Varyings Vert(Attributes input)
+            {
+                Varyings output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS=GetFullScreenTriangleVertexPosition(input.vertexID);
+                output.uv=GetFullScreenTriangleTexCoord(input.vertexID);
+                return output;
+            }
+            #include "LayeredClouds.hlsl"
+            half4 Layered(Varyings i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float raw=SampleSceneDepth(i.uv);
+                #if UNITY_REVERSED_Z
+                    float nearZ=1, farZ=0;
+                #else
+                    float nearZ=UNITY_NEAR_CLIP_VALUE, farZ=1;
+                    raw=lerp(nearZ,1,raw);
+                #endif
+                float3 origin=GetCameraPositionWS();
+                if(unity_OrthoParams.w>0.5)
+                    origin=ComputeWorldSpacePosition(i.uv,nearZ,UNITY_MATRIX_I_VP);
+                float3 delta=ComputeWorldSpacePosition(i.uv,raw,UNITY_MATRIX_I_VP)-origin;
+                float len=max(0.0001,length(delta));
+                float3 ray=delta/len;
+                float limit=abs(raw-farZ)<0.000001 ? 6000 : min(6000,len);
+                return SampleCloudLayers(origin,ray,limit);
             }
             ENDHLSL
         }

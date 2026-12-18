@@ -60,8 +60,10 @@ namespace AT_Murayama.PauseMenu
         [SerializeField] private string _closeSeName = "";
         [Tooltip("キーボード/ホバーで項目選択が動いた時に鳴らす SE クリップ名（空欄なら再生しない）")]
         [SerializeField] private string _selectMoveSeName = "";
-        [Tooltip("ボタン決定・キャリブレーション確定時に鳴らす SE クリップ名（空欄なら再生しない）")]
+        [Tooltip("ボタン決定時（リスタート・タイトルへ・キャリブレーション開始）に鳴らす SE クリップ名（空欄なら再生しない）")]
         [SerializeField] private string _decideSeName = "";
+        [Tooltip("キャリブレーション画面から Enter で再開するときに鳴らす SE クリップ名（空欄なら再生しない）")]
+        [SerializeField] private string _calibrationResumeSeName = "";
 
         [Header("ビジュアル・カラー設定")]
         [SerializeField] private Color _backdropColor = new Color(0.02f, 0.05f, 0.10f, 0.78f);
@@ -105,11 +107,20 @@ namespace AT_Murayama.PauseMenu
         private int _lastStateChangedFrame = -1;
         private EPauseReason _currentReason = EPauseReason.UserRequest;
         private Tween _activeTween;
+        private IPauseMenuContext _context;
 
         public bool IsOpen => _isOpen;
         public bool IsCalibrating => _isCalibrating;
         public EPauseReason CurrentReason => _currentReason;
         public int VisibleButtonCount => _visibleButtonCount;
+
+        /// <summary>
+        /// シーンの側から登録された振る舞いの変更（未登録なら null）。
+        /// </summary>
+        public IPauseMenuContext Context => _context;
+
+        // 登録した側が時間を止めているか（ポーズを閉じても timeScale を 0 のままにする）。
+        private bool IsContextHoldingTime => _context != null && _context.IsHoldingTime;
 
         public MenuButtonType SelectedButtonType =>
             (_visibleButtonCount > 0 && _selectedVisiblePosition >= 0 && _selectedVisiblePosition < _visibleButtonCount)
@@ -234,6 +245,12 @@ namespace AT_Murayama.PauseMenu
                 }
             }
 
+            // 登録した側が止めてほしいとき（暗転中など）は開かない
+            if (_context != null && _context.BlocksUserPause)
+            {
+                return false;
+            }
+
             Open(EPauseReason.UserRequest);
             return true;
         }
@@ -332,7 +349,8 @@ namespace AT_Murayama.PauseMenu
                 ClearEventSystemSelection();
                 RestoreBgmIfPaused();
                 // 仕様：再開時は前の値を覚えずに必ず 1f に戻す（HitStopEffect 残留防止）
-                Time.timeScale = 1f;
+                // ただし、登録した側が時間を止めている間（チュートリアルの説明中など）は 0 のままにし、再開は登録した側に任せる
+                Time.timeScale = IsContextHoldingTime ? 0f : 1f;
                 PlayUiSe(_closeSeName);
             }
 
@@ -384,11 +402,16 @@ namespace AT_Murayama.PauseMenu
             {
                 ClearEventSystemSelection();
                 RestoreBgmIfPaused();
-                PlayUiSe(_decideSeName);
+                PlayUiSe(_calibrationResumeSeName);
 
                 // 仕様：走行中（Racing）のときだけ timeScale = 0 のまま ResumeWithCountdownAsync() を呼ぶ。
                 // スタート演出中・最初のカウントダウン中・RaceManager 未配置時は timeScale = 1f に戻す。
-                if (_raceManager != null && _raceManager.State == ERaceState.Racing)
+                // 登録した側が時間を止めている間は、timeScale = 0 のままにして、再開（カウントダウン）は登録した側に任せる。
+                if (IsContextHoldingTime)
+                {
+                    Time.timeScale = 0f;
+                }
+                else if (_raceManager != null && _raceManager.State == ERaceState.Racing)
                 {
                     Time.timeScale = 0f;
                     _raceManager.ResumeWithCountdownAsync().Forget();
@@ -407,7 +430,8 @@ namespace AT_Murayama.PauseMenu
         /// </summary>
         public bool TriggerRestart()
         {
-            return TryLoadSceneSafely(SceneNames.Game);
+            string restartScene = _context != null ? _context.RestartSceneName : null;
+            return TryLoadSceneSafely(string.IsNullOrEmpty(restartScene) ? SceneNames.Game : restartScene);
         }
 
         /// <summary>
@@ -484,6 +508,25 @@ namespace AT_Murayama.PauseMenu
         public void SetRaceManager(RaceManager raceManager)
         {
             _raceManager = raceManager;
+        }
+
+        /// <summary>
+        /// シーンの側から振る舞いの変更を登録する（チュートリアルなど。GameScene では呼ばない）。
+        /// </summary>
+        public void SetContext(IPauseMenuContext context)
+        {
+            _context = context;
+        }
+
+        /// <summary>
+        /// 登録を外す（登録したものと同じときだけ）。
+        /// </summary>
+        public void ClearContext(IPauseMenuContext context)
+        {
+            if (ReferenceEquals(_context, context))
+            {
+                _context = null;
+            }
         }
 
         private void ExecuteButtonByType(MenuButtonType buttonType)

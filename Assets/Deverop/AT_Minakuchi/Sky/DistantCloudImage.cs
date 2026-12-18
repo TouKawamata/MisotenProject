@@ -3,9 +3,8 @@ using UnityEngine;
 namespace Minakuchi.Sky
 {
     // Bake a tileable cloud silhouette once; the shader applies the surrounding cloud palette.
-    internal static class DistantCloudImage
+    public static class DistantCloudImage
     {
-        private const int Resolution = 1024;
         private const int Period = 8;
 
         private static float Hash(int x, int y)
@@ -30,7 +29,7 @@ namespace Minakuchi.Sky
                 Mathf.Lerp(Hash(ax, by), Hash(bx, by), fx), fy);
         }
 
-        private static float Shape(float x, float y)
+        public static float Shape(float x, float y)
         {
             float value = 0, weight = 0.55f;
             int period = Period;
@@ -42,18 +41,18 @@ namespace Minakuchi.Sky
             return value;
         }
 
-        public static Texture2D Create()
+        public static Texture2D Create(int resolution = 1024)
         {
-            var pixels = new Color32[Resolution * Resolution];
-            for (int y = 0; y < Resolution; y++)
-            for (int x = 0; x < Resolution; x++)
+            var pixels = new Color32[resolution * resolution];
+            for (int y = 0; y < resolution; y++)
+            for (int x = 0; x < resolution; x++)
             {
-                float px = (x + 0.5f) * Period / Resolution;
-                float py = (y + 0.5f) * Period / Resolution;
+                float px = (x + 0.5f) * Period / resolution;
+                float py = (y + 0.5f) * Period / resolution;
                 float shape = Shape(px, py);
-                pixels[y * Resolution + x] = new Color(shape, 1, 1, 1);
+                pixels[y * resolution + x] = new Color(shape, 1, 1, 1);
             }
-            var texture = new Texture2D(Resolution, Resolution, TextureFormat.RGBA32, true, true)
+            var texture = new Texture2D(resolution, resolution, TextureFormat.RGBA32, true, true)
             {
                 name = "遠景の静止雲イラスト", wrapMode = TextureWrapMode.Repeat,
                 filterMode = FilterMode.Trilinear, anisoLevel = 4,

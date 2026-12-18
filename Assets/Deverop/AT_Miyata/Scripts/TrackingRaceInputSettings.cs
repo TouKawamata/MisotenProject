@@ -60,6 +60,9 @@ public class TrackingRaceInputSettings
     public float boostHorizontalToleranceRatio = 0.55f;
 
     [Header("Shield（片手を胸の前で水平に構える）")]
+    [Tooltip("シールドを判定する腕（MediaPipeの左右。通常はプレイヤー本人の左右。実機で逆だったら入れ替える）")]
+    public EPoseArm shieldArm = EPoseArm.Right;
+
     [Tooltip("肩からどれだけ下げた高さを胸の高さとするか（胴の長さに対する比率）")]
     [Range(0f, 0.5f)]
     public float chestHeightOffsetRatio = 0.15f;
@@ -77,24 +80,27 @@ public class TrackingRaceInputSettings
     public float shieldMinForearmRatio = 0.3f;
 
     [Header("Jammer（妨害弾：片手を前に突き出す）")]
+    [Tooltip("妨害弾を判定する腕（MediaPipeの左右。通常はプレイヤー本人の左右。実機で逆だったら入れ替える）")]
+    public EPoseArm jammerArm = EPoseArm.Left;
+
     [Tooltip("手首と肩の画面上の距離がこれ以下なら、手首が肩に重なって見えるとみなす（胴の長さに対する比率）")]
-    public float jammerWristRadiusRatio = 0.35f;
+    public float jammerWristRadiusRatio = 0.45f;
 
     [Tooltip("肘と肩の画面上の距離がこれ以下なら、肘が肩に重なって見えるとみなす（胴の長さに対する比率）")]
-    public float jammerElbowRadiusRatio = 0.3f;
+    public float jammerElbowRadiusRatio = 0.4f;
 
-    [Tooltip("前腕（肘〜手首）の画面上の長さがこれ以下なら、腕がカメラを向いているとみなす（胴の長さに対する比率）。シールドのポーズ（前腕が横を向いて長く見える）で妨害弾が出ないようにする。shieldMinForearmRatioより小さくすると、同じ腕で両方が同時に成立しない")]
-    public float jammerMaxForearmRatio = 0.25f;
+    [Tooltip("前腕（肘〜手首）の画面上の長さがこれ以下なら、腕がカメラを向いているとみなす（胴の長さに対する比率）。シールドのポーズ（前腕が横を向いて長く見える）で妨害弾が出ないようにする。妨害弾とシールドを同じ腕で判定するときは、shieldMinForearmRatioより小さくすると両方が同時に成立しない")]
+    public float jammerMaxForearmRatio = 0.35f;
 
     [Tooltip("3Dモードのとき、手首が肩より手前（カメラ側）に出ていることも条件にする（2Dモードでは見ない）")]
     public bool jammerUseDepth = true;
 
     [Tooltip("手首が肩よりこれ以上手前に出ていれば、前に突き出しているとみなす（胴の長さに対する比率。3Dモードのみ）")]
-    public float jammerDepthRatio = 0.2f;
+    public float jammerDepthRatio = 0.12f;
 
     [Tooltip("肩・肘・手首の信頼度のしきい値。腕がカメラを向くと関節が重なって信頼度が下がるので、共通の値より低めにする")]
     [Range(0f, 1f)]
-    public float jammerMinVisibility = 0.3f;
+    public float jammerMinVisibility = 0.2f;
 
     [Tooltip("ポーズがこの秒数続いたら撃つ（腕を振る途中で一瞬重なったときの誤検知対策）")]
     [Min(0f)]
@@ -108,4 +114,12 @@ public class TrackingRaceInputSettings
     [Tooltip("この信頼度を下回るランドマークは未検出として扱う")]
     [Range(0f, 1f)]
     public float minVisibility = 0.5f;
+}
+
+// ポーズを判定する腕（MediaPipeのランドマークの左右）。
+public enum EPoseArm
+{
+    Left,   // 左腕だけ
+    Right,  // 右腕だけ
+    Either, // 左右どちらでも可
 }

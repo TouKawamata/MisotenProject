@@ -21,8 +21,10 @@ public sealed class TitleAudio : SceneAudioBase
         }
     }
 
-    private void OnDestroy()
+    protected override void OnDestroy()
     {
+        base.OnDestroy();
+
         if (_sceneLoader != null)
         {
             _sceneLoader.Loading -= OnLoading;
@@ -32,5 +34,6 @@ public sealed class TitleAudio : SceneAudioBase
     private void OnLoading()
     {
         PlaySE(_decideSE);
+        StopBGM(_sceneLoader.LoadDelay);
     }
 }

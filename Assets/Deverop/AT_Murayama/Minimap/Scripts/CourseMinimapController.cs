@@ -116,6 +116,9 @@ public class CourseMinimapController : MonoBehaviour
     [Tooltip("ONのとき、カウントダウン終了（GO）までとプレイヤーのゴール後はミニマップを非表示にします（RaceManagerが存在するシーンのみ有効）")]
     [SerializeField] private bool _hideOutsideRacing = true;
 
+    [Tooltip("ONのとき、レースの途中の再開カウントダウン（ポーズからの復帰・チュートリアルの区間の開始など）の間は消さずに出したままにします（ブースト・シールドのゲージ表示と揃える）。OFFなら、その間も非表示にします")]
+    [SerializeField] private bool _keepVisibleDuringResumeCountdown = true;
+
     [Header("コースメッシュ生成設定")]
     [Tooltip("サンプリング間隔（m）。ミニマップなので 3〜5m でも十分滑らかで軽量です")]
     [SerializeField] private float _sampleInterval = 4f;
@@ -619,7 +622,8 @@ public class CourseMinimapController : MonoBehaviour
         }
 
         IReadOnlyRacerData playerData = _raceManager.PlayerData;
-        return _raceManager.State == ERaceState.Racing && playerData != null && !playerData.IsFinished;
+        bool isRacing = _raceManager.State == ERaceState.Racing || (_keepVisibleDuringResumeCountdown && _raceManager.IsResumeCountdownRunning);
+        return isRacing && playerData != null && !playerData.IsFinished;
     }
 
     private void SetMinimapVisualsActive(bool active)

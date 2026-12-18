@@ -125,6 +125,12 @@ namespace AT_Murayama.PlayerAnimation.Editor
 
                 string fileNameLower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
 
+                // 1人称の腕だけのモーション（Attack_arm / Guard_arm）は体には使わないため、最適化・自動割当の対象外にする
+                if (fileNameLower.EndsWith("_arm", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 if (applyImporterChanges)
                 {
                     ModelImporter importer = AssetImporter.GetAtPath(path) as ModelImporter;
@@ -207,8 +213,36 @@ namespace AT_Murayama.PlayerAnimation.Editor
             EditorUtility.SetDirty(profile);
             AssetDatabase.SaveAssets();
 
+            // 自動割当は生FBXクリップを毎回入れ直すため、mainRig/ 欠落（Boost 等）はここで補正し直す
+            log.AppendLine(FixMainRigForNonCurveSlots(profile));
+
             log.Insert(0, $"FBX最適化: {optimizedCount}件 / スロット自動割当: {assignedCount}件\n");
             return log.ToString();
+        }
+
+        private static bool IsShieldFileName(string fileNameLower)
+        {
+            return fileNameLower.Contains("shield") || fileNameLower.Contains("guard");
+        }
+
+        // ガード開始（例: Guard_s.fbx / Shield_Start.fbx）
+        private static bool IsShieldStartFileName(string fileNameLower)
+        {
+            return IsShieldFileName(fileNameLower) &&
+                   (fileNameLower.EndsWith("_s", StringComparison.Ordinal) || fileNameLower.Contains("start"));
+        }
+
+        // ガード終了（例: Guard_e.fbx / Shield_End.fbx）
+        private static bool IsShieldEndFileName(string fileNameLower)
+        {
+            return IsShieldFileName(fileNameLower) &&
+                   (fileNameLower.EndsWith("_e", StringComparison.Ordinal) || fileNameLower.Contains("end"));
+        }
+
+        private static bool IsBoostHoldFileName(string fileNameLower)
+        {
+            return fileNameLower.Contains("boost") &&
+                   (fileNameLower.Contains("hold") || fileNameLower.Contains("loop") || fileNameLower.Contains("keep"));
         }
 
         private static bool DetermineDesiredLoopForFileName(RacerAnimationProfile profile, string fileNameLower)
@@ -233,9 +267,24 @@ namespace AT_Murayama.PlayerAnimation.Editor
                 return profile.LoopCurveClips;
             }
 
-            if (fileNameLower.Contains("fire") || fileNameLower.Contains("shoot") || fileNameLower.Contains("shot"))
+            if (fileNameLower.Contains("fire") || fileNameLower.Contains("shoot") || fileNameLower.Contains("shot") || fileNameLower.Contains("attack"))
             {
                 return false;
+            }
+
+            if (IsShieldStartFileName(fileNameLower) || IsShieldEndFileName(fileNameLower))
+            {
+                return false;
+            }
+
+            if (IsBoostHoldFileName(fileNameLower))
+            {
+                return true;
+            }
+
+            if (fileNameLower.Contains("boost"))
+            {
+                return profile.BoostPlayMode == BoostAnimationPlayMode.LoopWhileBoosting;
             }
 
             return true;
@@ -301,13 +350,33 @@ namespace AT_Murayama.PlayerAnimation.Editor
                 return true;
             }
 
+            // ブースト維持用（例: Boost_Hold.fbx / Boost_Loop.fbx）は通常の Boost より先に判定する
+            if (IsBoostHoldFileName(fileNameLower))
+            {
+                profile.BoostHoldClip = clip;
+                return true;
+            }
+
             if (fileNameLower.Contains("boost"))
             {
                 profile.BoostClip = clip;
                 return true;
             }
 
-            if (fileNameLower.Contains("shield"))
+            // ガード開始・終了は持続用より先に判定する
+            if (IsShieldStartFileName(fileNameLower))
+            {
+                profile.ShieldStartClip = clip;
+                return true;
+            }
+
+            if (IsShieldEndFileName(fileNameLower))
+            {
+                profile.ShieldEndClip = clip;
+                return true;
+            }
+
+            if (IsShieldFileName(fileNameLower))
             {
                 profile.ShieldClip = clip;
                 return true;
@@ -434,6 +503,91 @@ namespace AT_Murayama.PlayerAnimation.Editor
             AssetDatabase.CreateAsset(transientClip, normalizedPath);
             AssetDatabase.SaveAssets();
             return AssetDatabase.LoadAssetAtPath<AnimationClip>(normalizedPath);
+        }
+
+        // ============================================================
+        // 3.5 Right/Left 以外のスロット（Boost 等）の mainRig/ 階層補正
+        // ============================================================
+
+        /// <summary>
+        /// Right/Left Curve 以外のスロット（SetUp / TakeOff / Fly / Stun / Fire / MoveUp / MoveDown / Boost / Shield 系）のうち、
+        /// mainRig/ 階層が欠けているクリップだけを &lt;スロット名&gt;_Fixed.anim（Generated フォルダ）へ補正コピーし、Profile を差し替えます。
+        /// 階層が正常なクリップは一切触りません。既存 .anim があれば GUID を維持して上書きします。
+        /// Loop 設定は元クリップ（FBX インポート設定）の値を引き継ぎます。
+        /// </summary>
+        public static string FixMainRigForNonCurveSlots(RacerAnimationProfile profile)
+        {
+            if (profile == null)
+            {
+                return "エラー: Profile が未設定です。";
+            }
+
+            AutoAssignReferenceModelIfMissing(profile);
+            if (profile.ReferenceModelPrefab == null)
+            {
+                return "エラー: ReferenceModelPrefab（born model.fbx）が未設定です。";
+            }
+
+            string folder = profile.GeneratedAssetFolder;
+            StringBuilder log = new StringBuilder(256);
+            int fixedCount = 0;
+            bool anyChanged = false;
+
+            // 1スロット = (表示名, 取得, 設定)。ここでは割当済みスロットだけを対象にする
+            (string name, Func<AnimationClip> get, Action<AnimationClip> set)[] slots =
+            {
+                ("SetUp", () => profile.SetUpClip, c => profile.SetUpClip = c),
+                ("TakeOff", () => profile.TakeOffClip, c => profile.TakeOffClip = c),
+                ("Fly", () => profile.FlyClip, c => profile.FlyClip = c),
+                ("Stun", () => profile.StunClip, c => profile.StunClip = c),
+                ("Fire", () => profile.FireClip, c => profile.FireClip = c),
+                ("MoveUp", () => profile.MoveUpClip, c => profile.MoveUpClip = c),
+                ("MoveDown", () => profile.MoveDownClip, c => profile.MoveDownClip = c),
+                ("Boost", () => profile.BoostClip, c => profile.BoostClip = c),
+                ("BoostHold", () => profile.BoostHoldClip, c => profile.BoostHoldClip = c),
+                ("Shield", () => profile.ShieldClip, c => profile.ShieldClip = c),
+                ("ShieldStart", () => profile.ShieldStartClip, c => profile.ShieldStartClip = c),
+                ("ShieldEnd", () => profile.ShieldEndClip, c => profile.ShieldEndClip = c),
+            };
+
+            for (int i = 0; i < slots.Length; i++)
+            {
+                AnimationClip src = slots[i].get();
+                if (src == null || !DoesClipNeedMainRigPrefix(src, profile.ReferenceModelPrefab))
+                {
+                    continue;
+                }
+
+                bool loop = AnimationUtility.GetAnimationClipSettings(src).loopTime;
+                string fileName = slots[i].name + "_Fixed.anim";
+                string outPath = $"{folder}/{fileName}";
+
+                AnimationClip transient = BuildPathNormalizedClipInMemory(
+                    src,
+                    addMainRigPrefix: true,
+                    loopTime: loop,
+                    clipName: Path.GetFileNameWithoutExtension(fileName));
+                AnimationClip saved = SaveOrUpdateAnimationClipAsset(transient, outPath);
+                if (saved == null)
+                {
+                    log.AppendLine($"[エラー] {slots[i].name}: {outPath} の保存に失敗しました。");
+                    continue;
+                }
+
+                slots[i].set(saved);
+                fixedCount++;
+                anyChanged = true;
+                log.AppendLine($"[階層補正] {slots[i].name}: mainRig/ 欠落を検出→ {outPath} に補正 ({saved.length:F3}s, Loop={(loop ? "ON" : "OFF")})");
+            }
+
+            if (anyChanged)
+            {
+                EditorUtility.SetDirty(profile);
+                AssetDatabase.SaveAssets();
+            }
+
+            log.Insert(0, $"mainRig/ 階層補正（Right/Left 以外）: {fixedCount}件\n");
+            return log.ToString();
         }
 
         // ============================================================
@@ -891,7 +1045,7 @@ namespace AT_Murayama.PlayerAnimation.Editor
         // ============================================================
         public static List<ClipDiagnostic> DiagnoseProfileClips(RacerAnimationProfile profile)
         {
-            List<ClipDiagnostic> list = new List<ClipDiagnostic>(11);
+            List<ClipDiagnostic> list = new List<ClipDiagnostic>(16);
             if (profile == null)
             {
                 return list;
@@ -908,7 +1062,10 @@ namespace AT_Murayama.PlayerAnimation.Editor
             AddDiag(list, "[拡張] MoveUp (上昇)", profile.MoveUpClip, refModel);
             AddDiag(list, "[拡張] MoveDown (下降)", profile.MoveDownClip, refModel);
             AddDiag(list, "[拡張] Boost", profile.BoostClip, refModel);
-            AddDiag(list, "[拡張] Shield", profile.ShieldClip, refModel);
+            AddDiag(list, "[拡張] BoostHold (維持用)", profile.BoostHoldClip, refModel);
+            AddDiag(list, "[拡張] ShieldStart (ガード開始)", profile.ShieldStartClip, refModel);
+            AddDiag(list, "[拡張] Shield (ガード持続・任意)", profile.ShieldClip, refModel);
+            AddDiag(list, "[拡張] ShieldEnd (ガード終了)", profile.ShieldEndClip, refModel);
             return list;
         }
 

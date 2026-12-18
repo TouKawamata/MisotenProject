@@ -55,8 +55,9 @@ public interface IGimmickRacer
     // ブーストを止める。lockDuration：再発動できない秒数。
     void StopBoost(float lockDuration = 0f);
 
-    // その場でぴたっと止める（前進・上下左右の速度を0にする）。
-    void StopFlight();
+    // その場でぴたっと止める（前進・上下左右の速度を0にする）。holdDuration秒の間は速度を0のままにする
+    // （後ろへ下げている間に、前への加速で速さが戻って押し返されないように。押し出しは止まらない）。
+    void StopFlight(float holdDuration = 0f);
 
     // シールドを張っていれば、1回防いでシールドを消す（防いだ後の無敵時間とShieldBlockedも出す）。張っていなければfalse。
     bool TryBlockWithShield();

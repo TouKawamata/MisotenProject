@@ -116,6 +116,9 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
 
     public bool IsStunned => _stun.IsStunned;
 
+    // ゴールしたか（ゴール後は入力を無視し、妨害弾の発射台のTickも止まる）。
+    public bool IsFinished => _isFinished;
+
     // スタンが解けるまでの残り秒数。スタン中でなければ0。
     public float StunRemainingTime => _stun.StunRemainingTime;
 
@@ -379,9 +382,14 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
         _boost.Tick(deltaTime, canControl && input.BoostHeld, !_effects.IsBoostRecoveryStopped);
         _shield.Tick(deltaTime, canControl && input.ShieldHeld);
 
-        // 妨害弾。スタン中は撃てない（再装填は進む）。
+        // 妨害弾。スタン中は撃てない（再装填は進む）。構えている間にスタンしたら、弾は出ない。
         if (_jammerLauncher != null)
         {
+            if (!canControl)
+            {
+                _jammerLauncher.CancelPendingFire();
+            }
+
             _jammerLauncher.Tick(deltaTime, data, Racers, CourseGuide, canControl && input.JammerPressed);
         }
 
@@ -535,9 +543,10 @@ public abstract class RacerManagerBase : MonoBehaviour, IRacer, IBoostAttacker, 
         _boost.ForceStop(lockDuration);
     }
 
-    void IGimmickRacer.StopFlight()
+    void IGimmickRacer.StopFlight(float holdDuration)
     {
         _flightController.Stop();
+        _flightController.HoldStill(holdDuration);
     }
 
     bool IGimmickRacer.TryBlockWithShield()

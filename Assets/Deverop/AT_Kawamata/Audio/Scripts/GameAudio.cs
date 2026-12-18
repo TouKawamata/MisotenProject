@@ -2,11 +2,14 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // GameSceneの音の窓口。RaceManager・Player・爆弾のイベントを購読し、空欄でない音だけ鳴らす（StunPresentationと同じ作り）。
-// ・BGMはSceneAudioBaseのBGM（シーン開始から流す）。
+// ・BGMはSceneAudioBaseのBGM（シーン開始から流し、ゴール演出が終わってリザルトへ移るときにフェードアウトする）。
 // ・爆弾以外はPlayerの音だけ鳴らす。爆弾はだれが起こしても、爆発した場所で3Dで鳴らす。
 // ・ポーズ中のBGM停止とポーズメニューのSEは、PauseMenuが直接AudioManagerを呼んでいるので、ここでは扱わない。
 public sealed class GameAudio : SceneAudioBase
 {
+    // カウントダウンの音を鳴らし始める数（音が「3, 2, 1, GO」で入っているため）。
+    private const int CountdownSEStartCount = 3;
+
     [Header("参照")]
     [SerializeField] private RaceManager _raceManager;
 
@@ -14,11 +17,8 @@ public sealed class GameAudio : SceneAudioBase
     [SerializeField] private RacerManagerBase _player;
 
     [Header("SE：レースの進行")]
-    [Tooltip("カウントダウンの3, 2, 1")]
+    [Tooltip("カウントダウン（3, 2, 1, GOまで入った1本の音）。3のときに1回だけ鳴らす")]
     [SerializeField] private string _countdownSE;
-
-    [Tooltip("カウントダウンのGO")]
-    [SerializeField] private string _goSE;
 
     [Tooltip("Playerがゴールしたとき")]
     [SerializeField] private string _goalSE;
@@ -60,6 +60,7 @@ public sealed class GameAudio : SceneAudioBase
     [Range(0f, 1f)]
     [SerializeField] private float _wallHitMinStrength = 0.2f;
 
+    private GoalPresentation _goalPresentation;
     private PlayerFlightController _flight;
     private JammerLauncher _jammerLauncher;
     private readonly List<Bomb> _bombs = new List<Bomb>();
@@ -73,6 +74,12 @@ public sealed class GameAudio : SceneAudioBase
         {
             bomb.Exploded += OnBombExploded;
             _bombs.Add(bomb);
+        }
+
+        _goalPresentation = FindAnyObjectByType<GoalPresentation>();
+        if (_goalPresentation != null)
+        {
+            _goalPresentation.Exiting += OnGoalExiting;
         }
 
         if (_raceManager == null || _player == null)
@@ -106,8 +113,10 @@ public sealed class GameAudio : SceneAudioBase
         }
     }
 
-    private void OnDestroy()
+    protected override void OnDestroy()
     {
+        base.OnDestroy();
+
         // シーンを抜けるときにブーストのループが残らないようにする（AudioManagerは次のシーンにも残るため）。
         StopSE(_boostLoopSE);
 
@@ -117,6 +126,11 @@ public sealed class GameAudio : SceneAudioBase
             {
                 bomb.Exploded -= OnBombExploded;
             }
+        }
+
+        if (_goalPresentation != null)
+        {
+            _goalPresentation.Exiting -= OnGoalExiting;
         }
 
         if (_raceManager != null)
@@ -148,9 +162,13 @@ public sealed class GameAudio : SceneAudioBase
         }
     }
 
+    // カウントダウンの音は3, 2, 1, GOまで入った1本なので、3のときに1回だけ鳴らす。
     private void OnCountdownChanged(int count)
     {
-        PlaySE(count > 0 ? _countdownSE : _goSE);
+        if (count == CountdownSEStartCount)
+        {
+            PlaySE(_countdownSE);
+        }
     }
 
     private void OnRacerFinished(IReadOnlyRacerData data)
@@ -160,6 +178,8 @@ public sealed class GameAudio : SceneAudioBase
             PlaySE(_goalSE);
         }
     }
+
+    private void OnGoalExiting() => StopBGM();
 
     private void OnBoostStarted()
     {

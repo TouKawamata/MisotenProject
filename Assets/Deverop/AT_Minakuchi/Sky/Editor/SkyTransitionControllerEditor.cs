@@ -30,9 +30,23 @@ namespace Minakuchi.Sky.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("時刻と天体", EditorStyles.boldLabel);
             Draw("timeOfDay", "時刻（0〜24時）", "12が正午、0が真夜中。太陽・月・照明が連動します。");
+            Draw("syncFogColor", "Fogの色を時刻に連動", "再生中に標準Fogの色だけを変更します。Fogの有効化と濃さはLightingで設定します。");
+            Draw("fogColorByTime", "時刻ごとのFogの色", "左から0時、25%が6時、50%が正午、75%が18時、右端が24時。両端を同じ色にすると深夜も滑らかにつながります。");
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("雲と大気圏", EditorStyles.boldLabel);
+            Draw("useLayeredClouds", "軽量版（画像を3層重ねる）", "メッシュ雲がOFFのときに有効です。");
+            if (serializedObject.FindProperty("useLayeredClouds").boolValue)
+            {
+                Draw("volumeNearClouds", "近くでは立体雲にする", "雲の上面・下面とカメラの距離に応じて立体雲に切り替えます。");
+                using (new EditorGUI.DisabledScope(!serializedObject.FindProperty("volumeNearClouds").boolValue))
+                {
+                    Draw("fullVolumeDistance", "完全に立体になる距離", "雲の層からこの距離以内では立体雲だけを描画します。");
+                    Draw("cloudBlendDistance", "切り替え幅", "立体表示の範囲からさらにこの距離だけ離れると軽量版だけになります。");
+                }
+            }
+            using (new EditorGUI.DisabledScope(serializedObject.FindProperty("useLayeredClouds").boolValue))
+                Draw("useIllustratedClouds", "通常時はイラスト風の雲", "雲の高さが変化するときやカメラが雲の中心に近いときは立体表示に戻します。メッシュ雲には適用されません。");
             Draw("useMeshClouds", "立体メッシュの雲を使う（開始時）", "再生開始時に生成します。変更後は再生し直してください。OFFでボリューム方式に戻ります。");
             Draw("cloudMeshShader", "立体雲のシェーダー", "ビルドにも含めるためのシェーダー参照。");
             Draw("upperAtmosphere", "大気圏への移行度", "0で地上の空、1で大気圏付近の空。");
@@ -41,7 +55,11 @@ namespace Minakuchi.Sky.Editor
             Draw("cloudScale", "雲の模様の大きさ", "大きくすると雲の模様が広がります。");
             Draw("cloudThickness", "雲の厚み", "雲の高さを中心とする層の厚さ。初期値400。大きくすると上下にふくらみます。");
             Draw("cloudDensity", "雲の濃さ", "光の通りにくさ。大きいほど濃く、内部の陰影が強くなります。");
-            Draw("cloudSteps", "立体雲の描画品質", "16〜64。初期値40。大きいほど雲の境界が滑らかになりますが、GPU負荷が増えます。");
+            Draw("fastVolumeClouds", "立体雲を軽量化", "毎フレーム更新しながら縦横を画面の1/3にし、雲の探索回数を半分にします。影と合成も簡略化します。");
+            Draw("useBakedClouds", "立体雲の形と影をベイク", "事前計算した形と3方向の影を使います。色と影の向きは時刻に連動します。OFFで従来の計算に戻ります。");
+            if (serializedObject.FindProperty("useBakedClouds").boolValue)
+                Draw("bakedCloudData", "ベイクデータ", "BakedCloudVolume.bytes を指定。未設定なら従来の立体雲を使います。");
+            Draw("cloudSteps", "立体雲の描画品質", "16〜64。初期値40。軽量化時の基本回数はこの半分。水平に近い方向では基本回数の2倍です。");
             Draw("cloudShadowStrength", "雲の影の強さ", "太陽方向の雲の厚さによる陰影。0で自己遮光なし。初期値1.3。");
             Draw("cloudTopContrast", "上から見た雲の陰影", "雲の上から見た凹凸の陰影。初期値1。");
             Draw("cloudTopBlueTint", "上から見た雲の青み", "雲海に青みを加えます。0で無効、初期値0.65。");

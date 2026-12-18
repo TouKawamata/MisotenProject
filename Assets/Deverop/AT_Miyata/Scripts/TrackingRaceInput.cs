@@ -14,8 +14,8 @@ using UnityEngine;
 //  - BoostPressed/ShieldPressedは「ポーズが成立したフレームで1回だけtrue」になるトリガー。
 //  - BoostHeld/ShieldHeldはポーズを取り続けている間ずっとtrueになる「プレス（継続状態）」。
 //  - Boost  : 空手の構えのように、両手首を腰〜肩の中間あたりの高さで体の横に引く（腰そのものの高さだと、腕を下げただけの姿勢を誤検知するため）
-//  - Shield : 片手（左右どちらでも可）を胸の前で水平に構える（手首が肘より体の中心側にある状態）
-//  - Jammer : 片手（左右どちらでも可）をカメラに向けて前に突き出す。正面から見ると手首・肘・肩が重なって見えることで判定する。
+//  - Shield : 右腕（設定shieldArmで変更可）を胸の前で水平に構える（手首が肘より体の中心側にある状態）
+//  - Jammer : 左腕（設定jammerArmで変更可）をカメラに向けて前に突き出す。正面から見ると手首・肘・肩が重なって見えることで判定する。
 //             JammerPressedだけ（Heldは無い）。ポーズがjammerHoldTime続いたら1回だけtrue。腕を戻すまで次は撃てない。
 //
 // トラッキングが途切れた（人物が映らない）ときは、Moveを0、ボタンをすべて離した扱いにする。
@@ -23,6 +23,7 @@ using UnityEngine;
 // 2026-11-11：上下の入力（バンザイ／しゃがみ）、2Dモード・縦横比・トラッキング途切れへの対応。ショートカットの処理は削除。
 // 2026-11-12：妨害弾（JammerPressed）を追加。シールドに「前腕が画面上である程度の長さに見える」条件を追加（突き出した腕でシールドが出ないように）。
 // 2026-11-18：妨害弾に「前腕が画面上で短く見える」条件を追加（シールドのポーズで妨害弾が出ないように）。
+// 2026-12-15：妨害弾は左腕だけ、シールドは右腕だけで判定するように変更（設定jammerArm/shieldArm）。妨害弾のしきい値を緩めた。
 public class TrackingRaceInput : IRaceInput {
 	private const int Nose = PoseLandmarkIndex.Nose;
 	private const int LeftShoulder = PoseLandmarkIndex.LeftShoulder;
@@ -239,7 +240,8 @@ public class TrackingRaceInput : IRaceInput {
 
 		_leftJammerDebug = EvaluateJammerArm(LeftShoulder, LeftElbow, LeftWrist, torsoLength);
 		_rightJammerDebug = EvaluateJammerArm(RightShoulder, RightElbow, RightWrist, torsoLength);
-		return _leftJammerDebug.Active || _rightJammerDebug.Active;
+		// 判定：設定で選んだ腕（jammerArm）で成立しているか。デバッグ表示のため、左右とも計算はしておく
+		return IsArmSelected(_settings.jammerArm, _leftJammerDebug.Active, _rightJammerDebug.Active);
 	}
 
 	// 片腕が前に突き出されているか。腕がカメラを向くと、正面からは手首・肘・肩が重なって見えることを使う。
@@ -452,9 +454,23 @@ public class TrackingRaceInput : IRaceInput {
 		// 体の左右中心のX座標（肩の中点）
 		float centerX = GetMidShoulder().x;
 
-		// 判定：左右どちらか一方の腕でもシールド姿勢になっていれば成立（両手同時である必要はない）
-		return IsArmHeldAsShield(LeftWrist, LeftElbow, chestHeight, centerX, torsoLength)
-			|| IsArmHeldAsShield(RightWrist, RightElbow, chestHeight, centerX, torsoLength);
+		// 判定：設定で選んだ腕（shieldArm）がシールド姿勢になっていれば成立
+		EPoseArm arm = _settings.shieldArm;
+		bool leftActive = arm != EPoseArm.Right && IsArmHeldAsShield(LeftWrist, LeftElbow, chestHeight, centerX, torsoLength);
+		bool rightActive = arm != EPoseArm.Left && IsArmHeldAsShield(RightWrist, RightElbow, chestHeight, centerX, torsoLength);
+		return leftActive || rightActive;
+	}
+
+	// 左右の腕の判定結果から、設定で選んだ腕の結果を返す（Eitherならどちらか一方で成立）。
+	private static bool IsArmSelected(EPoseArm arm, bool leftActive, bool rightActive) {
+		switch (arm) {
+			case EPoseArm.Left:
+				return leftActive;
+			case EPoseArm.Right:
+				return rightActive;
+			default:
+				return leftActive || rightActive;
+		}
 	}
 
 	// 片方の腕が「胸の前で水平に構えている」状態かどうかを判定する（シールド判定の左右共通処理）。

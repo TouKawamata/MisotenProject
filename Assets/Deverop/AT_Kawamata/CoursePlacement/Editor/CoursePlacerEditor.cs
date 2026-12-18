@@ -2,7 +2,7 @@ using UnityEditor;
 using UnityEngine;
 
 // 配置ツール（看板・ギミック）のInspectorに「生成」「クリア」「Seedを変えて生成」ボタンと、設定の警告を出す。
-// CoursePlacerBaseを継承したもの（CourseSignboardPlacer・CourseGimmickPlacer）すべてに使う。
+// CoursePlacerBaseを継承したもの（CourseSignboardPlacer・CourseGimmickPlacer・CourseGimmickLayout）すべてに使う。
 [CustomEditor(typeof(CoursePlacerBase), true), CanEditMultipleObjects]
 public sealed class CoursePlacerEditor : Editor
 {
@@ -49,7 +49,8 @@ public sealed class CoursePlacerEditor : Editor
             }
         }
 
-        if (GUILayout.Button("Seedを変えて生成"))
+        // 1個ずつ指定する配置には、乱数が関係ない。
+        if (!(target is CourseGimmickLayout) && GUILayout.Button("Seedを変えて生成"))
         {
             foreach (Object targetObject in targets)
             {
