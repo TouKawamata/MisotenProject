@@ -1,23 +1,23 @@
 using UnityEngine;
 
-// TitleSceneの音の窓口。BGM（SceneAudioBase）と、Enterで次のシーンへ移るときの決定音。
+// TitleSceneの音の窓口。BGM（SceneAudioBase）と、Enterで決定したときの決定音。
 // AudioManagerのプレハブは、このシーンにだけ置く（SceneAudioBaseの説明を参照）。
 public sealed class TitleAudio : SceneAudioBase
 {
     [Header("シーン")]
-    [Tooltip("Enterで次のシーンを読み込むEnterKeySceneLoader")]
-    [SerializeField] private EnterKeySceneLoader _sceneLoader;
+    [Tooltip("Enterで決定して次のシーンへ移るTitleSceneFlow")]
+    [SerializeField] private TitleSceneFlow _titleFlow;
 
     [Header("SE")]
-    [Tooltip("決定（Enterで次のシーンへ移るとき）")]
+    [Tooltip("決定（Enterを押したとき）")]
     [SerializeField] private string _decideSE;
 
     protected override void Awake()
     {
         base.Awake();
-        if (_sceneLoader != null)
+        if (_titleFlow != null)
         {
-            _sceneLoader.Loading += OnLoading;
+            _titleFlow.Decided += OnDecided;
         }
     }
 
@@ -25,15 +25,16 @@ public sealed class TitleAudio : SceneAudioBase
     {
         base.OnDestroy();
 
-        if (_sceneLoader != null)
+        if (_titleFlow != null)
         {
-            _sceneLoader.Loading -= OnLoading;
+            _titleFlow.Decided -= OnDecided;
         }
     }
 
-    private void OnLoading()
+    // 決定音を鳴らし、点滅とフェードアウトが終わるまでにBGMを消す。
+    private void OnDecided()
     {
         PlaySE(_decideSE);
-        StopBGM(_sceneLoader.LoadDelay);
+        StopBGM(_titleFlow.TransitionDuration);
     }
 }

@@ -34,7 +34,15 @@ public class TitleSceneFlow : MonoBehaviour
     // 次のシーンを読み込む直前のイベント
     public event System.Action Loading;
 
+    // Enterで決定した瞬間のイベント（決定音・BGMのフェードアウト・待機中の明滅を止めるなど）。
+    // このあとTransitionDuration秒で次のシーンを読み込む。
+    public event System.Action Decided;
+
     public string NextSceneName => _nextSceneName;
+
+    // 決定してから次のシーンを読み込むまでの秒数（点滅＋フェードアウト）
+    public float TransitionDuration =>
+        Mathf.Max(0, _blinkCount) * Mathf.Max(0f, _blinkInterval) * 2f + Mathf.Max(0f, _fadeDuration);
 
     private void Start()
     {
@@ -92,6 +100,8 @@ public class TitleSceneFlow : MonoBehaviour
 
         // ポーズ解除
         Time.timeScale = 1f;
+
+        Decided?.Invoke();
 
         // 点滅 → フェードアウト → シーン遷移
         StartCoroutine(TransitionSequence());
