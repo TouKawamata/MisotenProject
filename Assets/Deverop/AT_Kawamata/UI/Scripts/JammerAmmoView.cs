@@ -3,7 +3,7 @@ using TMPro;
 using UnityEngine;
 
 // Playerの妨害弾の残弾のUI。撃った弾は灰色になり、回復に合わせて下から色がついていく。
-// 見た目はDisplay Styleで切り替える（再生中も可）。レース中だけ表示する。
+// 見た目はDisplay Styleで切り替える（再生中も可）。スタートのカウントダウンからレース中まで表示する（再開のカウントダウン中は出さない）。
 [RequireComponent(typeof(CanvasGroup))]
 public class JammerAmmoView : MonoBehaviour
 {
@@ -97,10 +97,13 @@ public class JammerAmmoView : MonoBehaviour
         }
     }
 
-    // レース中の、Playerの発射台。出さないとき（レース前・ゴール後・発射台が無い）はnull。
+    // レース中（スタートのカウントダウンを含む）の、Playerの発射台。出さないとき（スタートの演出中・再開のカウントダウン中・ゴール後・発射台が無い）はnull。
     private JammerLauncher GetLauncher()
     {
-        if (_raceManager == null || _raceManager.State != ERaceState.Racing || _raceManager.PlayerManager == null)
+        // スタートのカウントダウン中も出す（ヘルメットHUDの起動アニメに合わせるため）。再開のカウントダウン中は今までどおり出さない。
+        bool isShownState = _raceManager != null && (_raceManager.State == ERaceState.Racing
+            || (_raceManager.State == ERaceState.Countdown && !_raceManager.IsResumeCountdownRunning));
+        if (!isShownState || _raceManager.PlayerManager == null)
         {
             return null;
         }

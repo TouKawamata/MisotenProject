@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 // 開いているシーンに、ブースト（左端）とシールド（右端）のゲージ表示を作り、参照をつなぐ。
 // どちらも画面端で半分ほど見切れる位置に置く。
-// 構成：XxxHUD（CanvasGroup / ShowAfterRaceStart / ChargeGaugeView）
+// 構成：XxxHUD（CanvasGroup / ChargeGaugeView）
 //        ├ Gauge（RingGaugeGraphic）
 //        ├ Icon（ブースト or シールドの画像）
 //        └ Ring（UI_ring、UIRotatorで回転）
@@ -135,11 +135,6 @@ public static class ChargeGaugeSceneSetup
         rotatorSo.FindProperty("_degreesPerSecond").floatValue = isLeft ? -RingSpeed : RingSpeed;
         rotatorSo.ApplyModifiedPropertiesWithoutUndo();
 
-        // カウントダウンが終わるまで隠す
-        ShowAfterRaceStart show = root.AddComponent<ShowAfterRaceStart>();
-        SerializedObject showSo = new SerializedObject(show);
-        showSo.FindProperty("_raceManager").objectReferenceValue = raceManager;
-        showSo.ApplyModifiedPropertiesWithoutUndo();
 
         // チャージの受け渡し
         ChargeGaugeView view = root.AddComponent<ChargeGaugeView>();

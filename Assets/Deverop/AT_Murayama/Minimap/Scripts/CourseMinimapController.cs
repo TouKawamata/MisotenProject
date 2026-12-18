@@ -113,7 +113,7 @@ public class CourseMinimapController : MonoBehaviour
     [Tooltip("レース進行管理（未設定時はシーン内から自動検索。存在する場合は走行中のみミニマップを表示）")]
     [SerializeField] private RaceManager _raceManager;
 
-    [Tooltip("ONのとき、カウントダウン終了（GO）までとプレイヤーのゴール後はミニマップを非表示にします（RaceManagerが存在するシーンのみ有効）")]
+    [Tooltip("ONのとき、スタートのカウントダウンが始まるまでとプレイヤーのゴール後はミニマップを非表示にします（RaceManagerが存在するシーンのみ有効）")]
     [SerializeField] private bool _hideOutsideRacing = true;
 
     [Tooltip("ONのとき、レースの途中の再開カウントダウン（ポーズからの復帰・チュートリアルの区間の開始など）の間は消さずに出したままにします（ブースト・シールドのゲージ表示と揃える）。OFFなら、その間も非表示にします")]
@@ -622,7 +622,9 @@ public class CourseMinimapController : MonoBehaviour
         }
 
         IReadOnlyRacerData playerData = _raceManager.PlayerData;
-        bool isRacing = _raceManager.State == ERaceState.Racing || (_keepVisibleDuringResumeCountdown && _raceManager.IsResumeCountdownRunning);
+        // スタートのカウントダウン中も出す（ヘルメットHUDの起動アニメに合わせるため）。再開のカウントダウンは下の設定に従う。
+        bool isStartCountdown = _raceManager.State == ERaceState.Countdown && !_raceManager.IsResumeCountdownRunning;
+        bool isRacing = _raceManager.State == ERaceState.Racing || isStartCountdown || (_keepVisibleDuringResumeCountdown && _raceManager.IsResumeCountdownRunning);
         return isRacing && playerData != null && !playerData.IsFinished;
     }
 
