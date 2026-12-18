@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-// 妨害弾の警告の吹き出し1つ。JammerWarningViewが位置・大きさ・中身を決める。
+// 妨害弾の警告の吹き出し1つ。JammerWarningViewが位置・大きさ・色を決める。
 public class JammerWarningMarker : MonoBehaviour
 {
     // 出た瞬間に、小さい状態から広がるまでの秒数。
@@ -10,14 +10,8 @@ public class JammerWarningMarker : MonoBehaviour
     [Tooltip("吹き出しの中（背景）の画像")]
     [SerializeField] private Image _fill;
 
-    [Tooltip("警告の色にする画像（枠・！・照準の輪）")]
+    [Tooltip("警告の色にする画像（枠・照準の輪）")]
     [SerializeField] private Graphic[] _accents;
-
-    [Tooltip("弾が来ているときに出すもの")]
-    [SerializeField] private GameObject _jammerIcon;
-
-    [Tooltip("CPUが撃とうとしているときに出すもの（！）")]
-    [SerializeField] private GameObject _exclamation;
 
     [SerializeField] private CanvasGroup _canvasGroup;
 
@@ -25,7 +19,7 @@ public class JammerWarningMarker : MonoBehaviour
     private float _shownTime;
 
     // size：吹き出しの一辺の長さ。
-    public void Show(Vector2 position, float size, bool isExclamation, Color accentColor, Color fillColor, float alpha)
+    public void Show(Vector2 position, float size, Color accentColor, Color fillColor, float alpha)
     {
         if (_rectTransform == null)
         {
@@ -51,16 +45,6 @@ public class JammerWarningMarker : MonoBehaviour
         }
 
         _canvasGroup.alpha = alpha;
-
-        if (_exclamation.activeSelf != isExclamation)
-        {
-            _exclamation.SetActive(isExclamation);
-        }
-
-        if (_jammerIcon.activeSelf == isExclamation)
-        {
-            _jammerIcon.SetActive(!isExclamation);
-        }
     }
 
     public void Hide()
