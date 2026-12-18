@@ -127,6 +127,12 @@ public sealed class DonutCityGenerator : MonoBehaviour
     public string ContainerName => _containerName;
     public IReadOnlyList<BuildingEntry> Buildings => _buildings;
 
+    public DonutLayoutParams GetLayoutParams()
+    {
+        return new DonutLayoutParams(_innerRadius, _ringCount, _ringWidth, _ringGap,
+            _radialRoadCount, _radialRoadWidth, _firstRoadYaw, _roadMargin);
+    }
+
     public void SetBuildings(BuildingEntry[] buildings)
     {
         _buildings = buildings;
