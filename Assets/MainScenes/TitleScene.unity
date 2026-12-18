@@ -5031,6 +5031,136 @@ Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: c0683e2d6fcf197488d9ec00143144a7, type: 3}
   m_PrefabInstance: {fileID: 940275413}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &959224786
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 959224791}
+  - component: {fileID: 959224790}
+  - component: {fileID: 959224789}
+  - component: {fileID: 959224788}
+  - component: {fileID: 959224787}
+  m_Layer: 0
+  m_Name: TitleTransition
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &959224787
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959224786}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5b3cd560d89d98b49ac055b3bbefac2b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TitleTransitionSelector
+  _mode: 1
+  _boostDash: {fileID: 959224790}
+  _visorClose: {fileID: 959224789}
+  _signalCut: {fileID: 959224788}
+--- !u!114 &959224788
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959224786}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8a6525e8b44ac6e4d9efb6d79836bc66, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TitleSignalCutTransition
+  _shader: {fileID: 4800000, guid: c2d13f9c74f2b93448b134c0ee54ab54, type: 3}
+  _glitchSeconds: 0.6
+  _strength: 1
+  _glowColor: {r: 0.7, g: 0.95, b: 1, a: 1}
+  _collapseSeconds: 0.45
+  _blackSeconds: 0.15
+  _overlay:
+    _sortingOrder: 1100
+    _revealDelay: 0.2
+    _revealDuration: 0.5
+    _maxDeltaTime: 0.05
+--- !u!114 &959224789
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959224786}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a29b153304b13f346995f945cd29583a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TitleVisorCloseTransition
+  _shader: {fileID: 4800000, guid: 26907af1f02e6b04a823d7cf00421504, type: 3}
+  _closeSeconds: 0.7
+  _panelColor: {r: 0.093, g: 0.097, b: 0.123, a: 1}
+  _hexColor: {r: 0.19, g: 0.57, b: 0.65, a: 1}
+  _hexScale: 9
+  _hexLineWidth: 0.1
+  _patternStrength: 1
+  _edgeColor: {r: 0.3, g: 0.85, b: 1, a: 1}
+  _seamFlashSeconds: 0.25
+  _holdSeconds: 0.1
+  _blackSeconds: 0.15
+  _overlay:
+    _sortingOrder: 1100
+    _revealDelay: 0.2
+    _revealDuration: 0.5
+    _maxDeltaTime: 0.05
+--- !u!114 &959224790
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959224786}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 02a58414a40b3df409f6a8e7bf1ab60e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TitleBoostDashTransition
+  _shader: {fileID: 4800000, guid: 5de43129f9563da468645a26c0226b21, type: 3}
+  _camera: {fileID: 0}
+  _dashSeconds: 1.03
+  _dashDistance: 18
+  _fovTo: 100
+  _center: {x: 0.5, y: 0.5}
+  _lineColor1: {r: 1, g: 1, b: 1, a: 1}
+  _lineColor2: {r: 0.4, g: 0.8, b: 1, a: 1}
+  _intensity: 1.5
+  _flashSeconds: 0.15
+  _blackSeconds: 0.12
+  _overlay:
+    _sortingOrder: 1100
+    _revealDelay: 0.2
+    _revealDuration: 0.5
+    _maxDeltaTime: 0.05
+--- !u!4 &959224791
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 959224786}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &972834863
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -5577,7 +5707,7 @@ MonoBehaviour:
   _audioManagerPrefab: {fileID: 1101113922}
   _bgmName: 
   _bgmFadeDuration: 1
-  _titleFlow: {fileID: 1611733197}
+  _titleFlow: {fileID: 0}
   _decideSE: 
 --- !u!4 &1126647245
 Transform:
@@ -7478,6 +7608,7 @@ MonoBehaviour:
   _startLabel: {fileID: 181551750}
   _blinkCount: 3
   _blinkInterval: 0.1
+  _transitionEffect: {fileID: 959224787}
   _fadeCanvasGroup: {fileID: 874211179}
   _fadeDuration: 1
 --- !u!1 &1617404664
@@ -19565,3 +19696,4 @@ SceneRoots:
   - {fileID: 1347714586}
   - {fileID: 1742595693}
   - {fileID: 766780650}
+  - {fileID: 959224791}
