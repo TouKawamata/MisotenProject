@@ -79,13 +79,16 @@ Canvas は Screen Space - Overlay。そのため VFX Graph や ParticleSystem �
    - `_loadNextScene`（初期値 ON）を OFF にすると、覆い切った時点で**合図の前の状態に戻る**（演出の確認用）。画面は黒のまま残るので C（画面トランジション）・F（遷移演出）で戻す。
    - 遷移演出中は見失いでのやり直しをしない。キャリブレーション中に入ったときは、その間に届いた測定の結果も受け取っておき、戻ってから処理する。
    - 2026-11-25：追加。シーンを移るときに入力が届いたか分かるように演出を入れるため。
+- **キャリブレーションのやり直し**（`Recalibrate()`）：テキスト待ち・合図待ち（成功した後）だけ効く。測定を止めて前の結果を消し（`CancelCalibration()`・`PoseCalibration.Clear()`）、`EntryEffectsController.ResetAnimation()` → `StartAnimation()` で演出を最初から出し直して、最初と同じ流れ（リングが上がり切ったら測定を終える、%もリング）で測る。待機の「1秒続けて見える」は待たない。イベント On Recalibrate。
+  - 2026-12-19：追加。始め方はユーザーの希望で**キーだけ**（係の人が操作する想定。プレイヤーのポーズではやり直さない。案内のメッセージも出さない）。EntryTestInput の **B キー**から呼ぶ。
+  - `StartAnimation()` は状態を変えるだけでリングの高さを戻さないので、先に `ResetAnimation()` が要る（キャンバスの演出も中で戻る）。
 - 演出が始まった後に人物が `_abandonTime`（5秒）映らなかったら、プレイヤーが去ったとみなして最初に戻る（測定の中止・`ResetAnimation()`・`PoseCalibration.Clear()`）。
 - 合図の判定は `TrackingRaceInput`（設定アセットを共有）。「腕を戻すまで次は出ない」仕組みを保つため、どの状態でも毎フレーム評価している（合図待ちになる前から突き出していた腕では反応しない）。
-- キーボードは読まない。テスト用の窓口：`PressTrigger(ボタン)`（`_triggerButton` と同じボタンのときだけ、次の Update で合図として使う。合図待ちでなければ捨てる）／`SkipCalibration()`（待機とキャリブレーションを飛ばす。待機中だけ）／`StartTransitionForTest()`（どの状態からでも遷移演出。遷移演出中・シーンを移っている最中は効かない）／`ToggleMessages()`（案内と見失いの警告の表示を切り替える）。どれも EntryTestInput から呼ぶ。
+- キーボードは読まない。テスト用の窓口：`PressTrigger(ボタン)`（`_triggerButton` と同じボタンのときだけ、次の Update で合図として使う。合図待ちでなければ捨てる）／`SkipCalibration()`（待機とキャリブレーションを飛ばす。待機中だけ）／`StartTransitionForTest()`（どの状態からでも遷移演出。遷移演出中・シーンを移っている最中は効かない）／`ToggleMessages()`（案内と見失いの警告の表示を切り替える）／`Recalibrate()`（上を参照）。どれも EntryTestInput から呼ぶ。
 - 合図はトラッキングの入力（`TrackingRaceInput`）だけで判定する。Receiver が無いときは入力なし（開始と合図は EntryTestInput からだけ）。
 - 表示のオンオフ（演出の確認用）：`_showMessages`（下の案内）と `TrackingLossWarningView._showWarning`（中央の警告）。どちらも再生中に Inspector で変えてもすぐ反映する。`_warningView` は未指定ならシーン内から探す。
 - 案内のメッセージは画面の下の帯の上に出す（仮の表示。自分で Canvas を作る。sortingOrder 900＝見失いの警告より奥）。文言と帯の色はメッセージごとに Inspector で変えられる（初期値はどれも見失いの警告と同じ赤。透明度0で帯なし）。合図のポーズを変えたら `_triggerMessage` も変える。
-- イベント：On Entry Started / On Ready / On Triggered / On Abandoned（正式な UI・演出をつなぐ用）。
+- イベント：On Entry Started / On Ready / On Triggered / On Abandoned / On Recalibrate（正式な UI・演出をつなぐ用）。
 
 ## EntryTransitionController（遷移演出）
 - 窓口：`Play()`（最初から始める）／`ResetEffect()`（最初の状態に戻す）／`IsPlaying`／`IsFinished`／`TotalDuration`／`HasEnteredSecondDelay`（delay2 に入ったか。画面トランジションを始める合図）。
@@ -130,10 +133,12 @@ Canvas は Screen Space - Overlay。そのため VFX Graph や ParticleSystem �
 | Enter | `EntryTrackingFlow.SkipCalibration()`（カメラなしのテスト用） |
 | L | `EntryTrackingFlow.StartTransitionForTest()` |
 | M | `EntryTrackingFlow.ToggleMessages()` |
+| B | `EntryTrackingFlow.Recalibrate()`（成功した後だけ。演出も出し直す） |
 | F | `EntryTransitionController.ResetEffect()` |
 | K／C | `ScreenTransition.Cover()`／`ScreenTransition.ResetTransition()` |
 
 ## 現状と残っていること
+- 2026-12-19：キャリブレーションのやり直し（`Recalibrate()`・B キー）を追加。コンパイルは確認済み。Unity での確認はまだ。
 - 2026-12-07：オンライン対戦用に ScreenTransition へ `FindBeforeReveal()`・`HoldReveal()`・`ReleaseReveal()` を追加（止めている間は真っ黒のまま。呼ばなければ今までどおり）。使い方は `Network/Network_DesignNotes.md`。コンパイルは確認済み。Unity での確認はまだ。
 - 2026-11-25：キーボード入力を EntryTestInput に集めた（EntryTrackingFlow の `_allowKeyboard`・キーボードの合図、EntryTransitionController の `_allowResetKey`、ScreenTransition の `_allowKeyboard` は廃止）。コンパイルは確認済み。Unity での確認はまだ。
 - 2026-11-25：画面トランジションの見た目はユーザーが OK。遷移演出の delay2 で画面トランジションを始め、覆い切ったらシーンを移るようにつないだ。シーンの読み込みを ScreenTransition に統一。コンパイルは確認済み。Unity での確認はまだ。

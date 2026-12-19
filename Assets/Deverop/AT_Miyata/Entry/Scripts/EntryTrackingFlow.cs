@@ -24,6 +24,7 @@ public enum EntryTriggerButton {
 //     （画面は黒のまま。EntryTestInput の C・F で戻す）。
 // キーボードは読まない。テスト用の入力は EntryTestInput が下の窓口（PressTrigger など）を呼ぶ。
 // 演出が始まった後に人物が _abandonTime 秒映らなかったら、プレイヤーが去ったとみなして最初（待機）に戻る。
+// キャリブレーションに成功した後（テキスト待ち・合図待ち）に Recalibrate() を呼ぶと、演出を最初から出し直して測り直す（係の人のキー操作用）。
 // 案内のメッセージは画面の下に出す（仮の表示）。UIの参照が未指定なら、自分の子に Canvas を作る。
 public class EntryTrackingFlow : MonoBehaviour {
 	// 流れの状態
@@ -143,6 +144,8 @@ public class EntryTrackingFlow : MonoBehaviour {
 	[SerializeField] private UnityEvent _onTriggered = new UnityEvent();
 	[Tooltip("プレイヤーが去ったとみなして最初に戻ったとき")]
 	[SerializeField] private UnityEvent _onAbandoned = new UnityEvent();
+	[Tooltip("キャリブレーションをやり直したとき（Recalibrate()。演出を最初から出し直して測り直す）")]
+	[SerializeField] private UnityEvent _onRecalibrate = new UnityEvent();
 
 	// 合図のポーズの判定に使う入力（トラッキング。Receiver が無ければ null）
 	private IRaceInput _input;
@@ -285,15 +288,20 @@ public class EntryTrackingFlow : MonoBehaviour {
 		// 判定：人物が _personStableTime 秒続けて映ったか
 		if (_personTime >= _personStableTime) {
 			StartEntryEffect();
-			// 判定：リングの上昇に合わせるか（合わせるなら、測定時間をリングが上がり切るまでの秒数にする）
-			if (_syncCalibrationWithRise && _effectsController != null) {
-				// 時間では終わらせず、リングが上がり切ったときに UpdateCalibrating で終える
-				// （時間で区切ると、演出の読み込みなどで画面が止まったときに測定だけが先に終わってしまうため）
-				StartCalibration(0f);
-				_isCalibrationSyncedWithRise = true;
-			} else {
-				StartCalibration(_calibrator.Duration);
-			}
+			StartFirstCalibration();
+		}
+	}
+
+	// 演出と一緒に始めるキャリブレーション（最初とやり直し）。リングの上昇に合わせるなら、リングが上がり切ったときに終える。
+	private void StartFirstCalibration() {
+		// 判定：リングの上昇に合わせるか
+		if (_syncCalibrationWithRise && _effectsController != null) {
+			// 時間では終わらせず、リングが上がり切ったときに UpdateCalibrating で終える
+			// （時間で区切ると、演出の読み込みなどで画面が止まったときに測定だけが先に終わってしまうため）
+			StartCalibration(0f);
+			_isCalibrationSyncedWithRise = true;
+		} else {
+			StartCalibration(_calibrator.Duration);
 		}
 	}
 
@@ -385,6 +393,28 @@ public class EntryTrackingFlow : MonoBehaviour {
 
 		StartEntryEffect();
 		SetState(FlowState.WaitingText);
+	}
+
+	// キャリブレーションをやり直す（成功した後のテキスト待ち・合図待ちだけ効く）。
+	// 前の結果を消し、エントリー演出を最初から出し直して、最初と同じ流れで測る（成功したらテキストを待って合図待ちへ）。
+	public void Recalibrate() {
+		// 判定：キャリブレーションに成功した後か（測定中・遷移演出中・シーンを移っている最中などは効かない）
+		if (State != FlowState.WaitingText && State != FlowState.WaitingTrigger) {
+			return;
+		}
+
+		Debug.Log("EntryTrackingFlow: キャリブレーションをやり直します", this);
+		_calibrator.CancelCalibration();
+		_calibrationResult = null;
+		PoseCalibration.Clear();
+		// 判定：演出が見つかっているか（StartAnimation() だけでは上がった状態から始まるので、先に最初の状態に戻す。キャンバスも一緒に戻る）
+		if (_effectsController != null) {
+			_effectsController.ResetAnimation();
+		}
+
+		StartEntryEffect();
+		StartFirstCalibration();
+		_onRecalibrate.Invoke();
 	}
 
 	// どの状態からでも遷移演出を出す（合図のポーズが来たときと同じ処理。遷移演出中・シーンを移っている最中は効かない）。
