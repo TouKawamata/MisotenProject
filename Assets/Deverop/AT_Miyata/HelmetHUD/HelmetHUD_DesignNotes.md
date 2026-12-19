@@ -256,6 +256,8 @@ REFS=(); for d in "$U"/Managed/UnityEngine/*.dll Library/ScriptAssemblies/*.dll;
   - 合成シェーダーは Unity でまだコンパイルしていない。
 - 2026-12-17：`ShowAfterRaceStart` を削除した（上の「起動アニメ」）。ミニマップ・残弾表示の起動アニメ（HudPartBoot）を作り、JammerAmmoView・CourseMinimapController をカウントダウンから出すように変えた（承認済み）。C#（実行時・エディタ、変えた2つのファイルも）のコンパイルは確認済み。`HudPartScan.shader`・Unity での確認はまだ。
   - 確かめること：メニューで足す → GameScene を再生。カウントダウンの始めに、残弾・ミニマップが点滅・赤と水色のずれ・横縞を伴って出るか、残弾が縮んで決まるか、ミニマップが横から戻るか、WEAPON ONLINE・NAV ONLINE の位置（特にミニマップ）、ポーズから戻るカウントダウンで今までどおりか、終わった後に残弾のアイコンの回転などが普段どおりか。
+- 2026-12-17：ユーザーが Unity で確認し、HUD 本体・ミニマップ・残弾表示の起動アニメが動いた。
+  - 最初は HudPartBoot が Prefab に入っておらず、残弾・ミニマップはパッと出るだけだった（前の「起動アニメを足す」メニューは HelmetHudBoot だけを足すものだったため）。メニュー `HelmetHUD に起動アニメを足す（ミニマップ・残弾表示も）` を実行して直った。**スクリプトを足したら、Prefab に入っているかを確かめる**。
 
 ### 引き継ぎ（2026-12-12 時点）
 - **Unity でやること（次にユーザーに確認してもらう）**

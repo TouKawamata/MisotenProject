@@ -13,6 +13,7 @@
 ```
 - `TrackingRaceInputBootstrapper` が起動時に `RaceInputProvider.SetInputSource` で `TrackingRaceInput` に差し替える（Receiver が無い・デバッグ設定ONならキーボード）。
   - `_allowKeyboard`（初期値 ON）：`CombinedRaceInput` でトラッキング＋キーボードを併用する（Move は大きい方、ボタンは OR）。カメラが無いメンバーもキーボードでテストできるので、`_useKeyboardForDebug`（キーボードだけ）を ON にしておく必要はない。
+  - `_allowGamepad`（初期値 ON。2026-12-19 追加）：さらにゲームパッド（本体の傾き・左スティック）を足す。詳しくは `AT_Miyata/Gamepad/Gamepad_DesignNotes.md`。
   - 判定の調整値は `Settings/TrackingRaceInputSettings.asset`（`TrackingRaceInputSettingsAsset`）を Bootstrapper（TrackingInput.prefab）・DebugViewer（PoseTest）・EntryTrackingFlow で共有する。**PoseTest で再生中に調整した値がそのままレースにも使われる**（アセットなので再生を止めても残る）。アセットが未指定のときだけ、各コンポーネントの Inspector の `_trackingSettings` を使う（アセットを指定すると、シーン側の `_trackingSettings.*` の上書きは無視される）。
 - しゃがみの判定に使う直立姿勢は、Entry シーンで `PoseCalibrator` が測って `PoseCalibration`（static）に保存する。
 

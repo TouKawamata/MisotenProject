@@ -17,6 +17,15 @@ public class TrackingRaceInputBootstrapper : MonoBehaviour {
 	[Tooltip("ONにすると、トラッキングと一緒にキーボードでも操作できる（カメラが無い環境でのテスト用。ボタンはどちらか一方で押した扱い）")]
 	[SerializeField] private bool _allowKeyboard = true;
 
+	[Header("ゲームパッド")]
+	[Tooltip("ONにすると、ゲームパッドでも操作できる（PS4・PS5・Switch Pro などは本体の傾き、ジャイロの無いパッドは左スティックで移動。ボタンはどれか1つで押した扱い）")]
+	[SerializeField] private bool _allowGamepad = true;
+	[Tooltip("ゲームパッドの傾きの調整値")]
+	[SerializeField] private GamepadRaceInputSettings _gamepadSettings = new GamepadRaceInputSettings();
+
+	// ゲームパッドの入力（_allowGamepad が OFF なら null）。GamepadRaceInputDebugViewer が同じ値を表示するために使う
+	public GamepadRaceInput GamepadInput { get; private set; }
+
 	[Header("デバッグ")]
 	[Tooltip("ONにするとトラッキングを使わず、キーボード入力だけを使う（デバッグ用）")]
 	// ONの場合、トラッキングが使える状態でもキーボード入力だけを使う（動作確認用のフラグ）。
@@ -61,6 +70,18 @@ public class TrackingRaceInputBootstrapper : MonoBehaviour {
 		else {
 			Debug.LogWarning("TrackingRaceInputBootstrapper: PoseLandmarkReceiverが見つからないため、キーボード入力にフォールバックします", this);
 			input = new KeyboardRaceInput();
+		}
+
+		// 判定：ゲームパッドとの併用を許可しているか（許可していれば、上で決めた入力にゲームパッドを足す）
+		if (_allowGamepad) {
+			GamepadMotionSource motionSource = GetComponent<GamepadMotionSource>();
+			// 判定：傾きを読むコンポーネントが無いか（無ければ追加する。Prefab・シーンに置かなくてよい）
+			if (motionSource == null) {
+				motionSource = gameObject.AddComponent<GamepadMotionSource>();
+			}
+
+			GamepadInput = new GamepadRaceInput(motionSource, _gamepadSettings);
+			input = new CombinedRaceInput(input, GamepadInput);
 		}
 
 		// RaceInputProvider.Initialize()はGameLifetimeScope（DefaultExecutionOrder(-5000)）のAwake内で
