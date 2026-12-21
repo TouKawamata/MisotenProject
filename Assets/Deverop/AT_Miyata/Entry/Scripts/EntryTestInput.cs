@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 //  P：3D 演出を始める        O：UI 演出を始める        R：3D 演出を戻す       T：UI 演出を戻す
 //  Q／Space／左Shift：合図（妨害弾／ブースト／シールド。EntryTrackingFlow の Trigger Button と同じボタンだけ効く）
 //  Enter：待機とキャリブレーションを飛ばす（待機中だけ）    L：どの状態からでも遷移演出を出す
-//  M：案内と見失いの警告の表示を切り替える
+//  M：案内と見失いの警告の表示を切り替える    B：キャリブレーションをやり直す（成功した後だけ。演出も出し直す）
 //  F：遷移演出（EntryTransitionController）を戻す
 //  K：画面トランジションで覆う（シーンは移らない）    C：画面トランジションを戻す
 public class EntryTestInput : MonoBehaviour {
@@ -20,7 +20,7 @@ public class EntryTestInput : MonoBehaviour {
 	[SerializeField] private EntryEffectsController _entryEffectsController;
 	[Tooltip("エントリー演出（UI）。O で始め、T で戻す")]
 	[SerializeField] private EntryCanvasController _entryCanvasController;
-	[Tooltip("Entry の流れ。Q／Space／左Shift：合図、Enter：飛ばす、L：遷移演出、M：案内の表示")]
+	[Tooltip("Entry の流れ。Q／Space／左Shift：合図、Enter：飛ばす、L：遷移演出、M：案内の表示、B：キャリブレーションのやり直し")]
 	[SerializeField] private EntryTrackingFlow _trackingFlow;
 	[Tooltip("遷移演出。F で戻す")]
 	[SerializeField] private EntryTransitionController _transitionController;
@@ -88,7 +88,7 @@ public class EntryTestInput : MonoBehaviour {
 		}
 	}
 
-	// Entry の流れ（合図・飛ばす・遷移演出・案内の表示）。
+	// Entry の流れ（合図・飛ばす・遷移演出・案内の表示・やり直し）。
 	private void UpdateTrackingFlow(Keyboard keyboard) {
 		// 判定：流れがあるか
 		if (_trackingFlow == null) {
@@ -119,6 +119,11 @@ public class EntryTestInput : MonoBehaviour {
 		// 判定：M が押されたか
 		if (keyboard.mKey.wasPressedThisFrame) {
 			_trackingFlow.ToggleMessages();
+		}
+
+		// 判定：B が押されたか
+		if (keyboard.bKey.wasPressedThisFrame) {
+			_trackingFlow.Recalibrate();
 		}
 	}
 
