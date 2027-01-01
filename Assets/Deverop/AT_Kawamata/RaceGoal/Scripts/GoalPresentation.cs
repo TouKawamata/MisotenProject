@@ -97,7 +97,15 @@ public sealed class GoalPresentation : MonoBehaviour
     private bool _hasPlayerStarted;
     private bool _isUiHidden;
     private bool _isCpuHidden;
+    private bool _hasPlayerLanded;
+    private bool _hasPoseCameraShown;
     private Coroutine _exitCoroutine;
+
+    // Playerが着地点に着いたとき（1回だけ）。
+    public event Action PlayerLanded;
+
+    // ポーズ用のカメラに切り替わったとき（1回だけ。UIを消し、CPUを隠し始めるのも同じとき）。
+    public event Action PoseCameraShown;
 
     // 演出が終わり、画面を閉じてリザルトへ移り始めるとき（BGMのフェードアウトなど）。
     public event Action Exiting;
@@ -145,8 +153,20 @@ public sealed class GoalPresentation : MonoBehaviour
         }
 
         _cameraWork?.Apply(_playerMotion);
+        if (!_hasPlayerLanded && _playerMotion.SecondsFromLanding >= 0f)
+        {
+            _hasPlayerLanded = true;
+            PlayerLanded?.Invoke();
+        }
+
         if (_playerMotion.SecondsFromLanding >= (_cameraWork?.SwitchSeconds ?? _cameraSwitchDelay))
         {
+            if (!_hasPoseCameraShown)
+            {
+                _hasPoseCameraShown = true;
+                PoseCameraShown?.Invoke();
+            }
+
             HideGameUi();
             if (_hideCpuDuringPose)
             {
@@ -510,6 +530,8 @@ public sealed class GoalPresentation : MonoBehaviour
         _blur = null;
         _playerMotion = null;
         _hasPlayerStarted = false;
+        _hasPlayerLanded = false;
+        _hasPoseCameraShown = false;
         ShowGameUi();
         SetCpuVisible(true);
         _hiddenCpuRenderers.Clear();

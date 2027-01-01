@@ -24,9 +24,16 @@ public abstract class SceneAudioBase : MonoBehaviour
         EnsureAudioManager();
     }
 
+    // BGMを流し始める時を変えるとき（GameSceneのGOからなど）は、overrideしてbase.Startを呼ばず、その時にPlaySceneBGMを呼ぶ。
     protected virtual void Start()
     {
-        PlayBGM(_bgmName);
+        PlaySceneBGM();
+    }
+
+    // このシーンのBGM（Inspectorの「BGM」）を流す。fadeDurationを省くと「BGMを切り替えるときのクロスフェードの秒数」を使う。
+    protected void PlaySceneBGM(float? fadeDuration = null)
+    {
+        PlayBGM(_bgmName, fadeDuration ?? _bgmFadeDuration);
     }
 
     // ポーズメニューからの移動など、フェードアウトせずにシーンを抜けたときも、次のシーンにBGMを残さない。
@@ -105,15 +112,30 @@ public abstract class SceneAudioBase : MonoBehaviour
         AudioManager.Instance.StopSE(clipName);
     }
 
+    // 鳴っているSEをすべて止める（前のシーンから鳴り続けているものも）。
+    protected static void StopAllSE()
+    {
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.StopAllSE();
+        }
+    }
+
     // 空欄なら何もしない。
     protected void PlayBGM(string clipName)
+    {
+        PlayBGM(clipName, _bgmFadeDuration);
+    }
+
+    // fadeDuration秒でクロスフェードして流す。0ならすぐ切り替える。空欄なら何もしない。
+    protected static void PlayBGM(string clipName, float fadeDuration)
     {
         if (string.IsNullOrEmpty(clipName) || AudioManager.Instance == null)
         {
             return;
         }
 
-        AudioManager.Instance.PlayBGM(clipName, _bgmFadeDuration);
+        AudioManager.Instance.PlayBGM(clipName, fadeDuration);
     }
 
     protected void StopBGM()
