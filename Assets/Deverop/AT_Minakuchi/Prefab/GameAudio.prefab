@@ -49,15 +49,24 @@ MonoBehaviour:
   _bgmFadeDuration: 1
   _raceManager: {fileID: 0}
   _player: {fileID: 0}
-  _countdownSE: 
+  _preStartCheer: "\u30B9\u30BF\u30FC\u30C8\u524D\u6B53\u58F0"
+  _preStartCheerFadeOutSeconds: 1.5
+  _raceBGMFadeInSeconds: 0
+  _goalBGMFadeOutSeconds: 0.5
+  _landingLoopSE: "\u7740\u5730\u4E2D"
+  _goalCheer: "\u30B9\u30BF\u30FC\u30C8\u524D\u6B53\u58F0"
+  _goalCheerFadeInSeconds: 0
+  _resultTransitionSE: "\u30B2\u30FC\u30E0\u9077\u79FB"
+  _countdownSE: "\u30EC\u30FC\u30B9\u30AB\u30A6\u30F3\u30C8\u30C0\u30A6\u30F3"
   _goalSE: lolo-then-rock-trim50ms-end200ms
   _boostLoopSE: "\u30ED\u30B1\u30C3\u30C8\u767A\u5C04"
-  _shieldStartSE: 
+  _shieldStartSE: "\u30B7\u30FC\u30EB\u30C9\u5C55\u958B"
+  _shieldStartSEDelay: 0.15
   _shieldBlockSE: 
-  _jammerFireSE: 
+  _jammerFireSE: "\u30B8\u30E3\u30DE\u2015\u5F3E"
   _jammerHitVoice: 
   _damageSE: 
-  _speedUpRingSE: 
+  _speedUpRingSE: "\u52A0\u901F\u30EA\u30F3\u30B0"
   _slowDownRingSE: 
   _bombSE: 
   _wallHitSE: 

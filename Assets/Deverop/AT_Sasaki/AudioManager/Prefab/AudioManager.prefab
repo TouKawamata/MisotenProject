@@ -52,13 +52,19 @@ MonoBehaviour:
     m_volume: 1
     m_isInitialized: 1
   - m_clip: {fileID: 8300000, guid: a144d4c60d701904faed767f1f802d6c, type: 3}
-    m_volume: 0.25
+    m_volume: 0.5
     m_isInitialized: 1
   - m_clip: {fileID: 8300000, guid: 6f209f0ba09a8f741a6de55526b33c54, type: 3}
     m_volume: 0.25
     m_isInitialized: 1
   - m_clip: {fileID: 8300000, guid: 266519e309f38b347af29820288bdb0c, type: 3}
     m_volume: 0.25
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 18aa37836ec0bac448184217c3d1c872, type: 3}
+    m_volume: 0.5
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 9fb41dd9df0cffc4fa7d9131d13fef72, type: 3}
+    m_volume: 0.5
     m_isInitialized: 1
   m_seSounds:
   - m_clip: {fileID: 8300000, guid: ea9526941d9e33c4094fe2c4b3b026e8, type: 3}
@@ -68,7 +74,7 @@ MonoBehaviour:
     m_volume: 1
     m_isInitialized: 1
   - m_clip: {fileID: 8300000, guid: d616562c88d73dc4394592747a0046b2, type: 3}
-    m_volume: 1
+    m_volume: 0.7
     m_isInitialized: 1
   - m_clip: {fileID: 8300000, guid: 7dc7428e28767244db2017cdfe6885ec, type: 3}
     m_volume: 1
@@ -87,6 +93,30 @@ MonoBehaviour:
     m_isInitialized: 1
   - m_clip: {fileID: 8300000, guid: 98478d59d3d927845b6d0b6256f1bace, type: 3}
     m_volume: 0.2
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 5a058d4c97ae30046a281b17e1a1db89, type: 3}
+    m_volume: 0.5
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 567936b2223df8641978f2c71ee97171, type: 3}
+    m_volume: 0.7
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: b789668d12de7454aa0317449e89de38, type: 3}
+    m_volume: 0.7
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: d3635b92ffe97a84181208aedf5245c7, type: 3}
+    m_volume: 0.7
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: d677ff00b254f77489994e682e2c97ba, type: 3}
+    m_volume: 0.7
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 9cc98123f107cee449661d4840a0d3c7, type: 3}
+    m_volume: 0.7
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: dfad4c095cf95084a9152ef16dd34b3a, type: 3}
+    m_volume: 0.7
+    m_isInitialized: 1
+  - m_clip: {fileID: 8300000, guid: 45d41809a86716e42a9b5f5a0b97c5cf, type: 3}
+    m_volume: 0.7
     m_isInitialized: 1
   m_masterVolume: 1
   m_bgmVolume: 1
