@@ -1,6 +1,7 @@
 using UnityEngine;
 
 // TitleSceneの音の窓口。BGM（SceneAudioBase）と、Enterで決定したときの決定音、切り替え演出の音。
+// シーンが始まったら、前のシーンから鳴り続けているSEをすべて止める。
 // AudioManagerのプレハブは、このシーンにだけ置く（SceneAudioBaseの説明を参照）。
 // このGameObjectはプレハブなので、シーンのTitleSceneFlowと演出の選択は、未設定ならシーンから探す。
 public sealed class TitleAudio : SceneAudioBase
@@ -29,6 +30,10 @@ public sealed class TitleAudio : SceneAudioBase
     protected override void Awake()
     {
         base.Awake();
+
+        // リザルトから戻ったとき、ゴールの曲などの長いSEがタイトルまで鳴り続けないように、ここで全部止める。
+        // （BGMは前のシーンを抜けるときに止まっている。初めて起動したときは何も鳴っていないので影響なし）
+        StopAllSE();
 
         if (_titleFlow == null)
         {

@@ -147,6 +147,10 @@ public abstract class RaceIntroBase : MonoBehaviour, IRaceIntro
     private bool _isFinished;
     private bool _isSkipRequested;
     private bool _hasPlayerLaunched;
+    private bool _isGameplayViewPending;
+
+    // 演出の途中でMainカメラ（一人称）に切り替えたとき。スキップ・シーンの破棄で切り替えたときも、再生ごとに1回だけ呼ぶ。
+    public event System.Action GameplayViewShown;
 
     // 演出全体の長さ（秒）。
     protected abstract float Duration { get; }
@@ -204,6 +208,7 @@ public abstract class RaceIntroBase : MonoBehaviour, IRaceIntro
         _isFinished = false;
         _isSkipRequested = false;
         _hasPlayerLaunched = false;
+        _isGameplayViewPending = true;
         _isPlaying = true;
 
         // 前のシーンからの画面トランジションが明けるまでは、時間を進めない（床に立っているところが隠れないように）。
@@ -278,6 +283,12 @@ public abstract class RaceIntroBase : MonoBehaviour, IRaceIntro
     {
         SetCameraEnabled(isIntro ? _gameplayCamera : _introCamera, false);
         SetCameraEnabled(isIntro ? _introCamera : _gameplayCamera, true);
+
+        if (!isIntro && _isGameplayViewPending)
+        {
+            _isGameplayViewPending = false;
+            GameplayViewShown?.Invoke();
+        }
     }
 
     // スタート位置の向きを水平にしたもの（床に立っているときの向き）。
